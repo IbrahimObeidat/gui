@@ -160,9 +160,9 @@ const INITIAL = 2
       <button
         class="v-icon-btn"
         type="button"
-        data-v-discard
-        aria-label="Discard versions"
-        title="Discard versions (Esc)"
+        data-v-close
+        aria-label="Close versions"
+        title="Close (Esc)"
       >
         <Fragment set:html={svg('x', 14)} />
       </button>
@@ -180,8 +180,8 @@ const INITIAL = 2
       </button>
     </div>
 
-    <div class="v-bar v-bar-status" data-v-discarded hidden>
-      <span class="v-status-text">Original restored</span>
+    <div class="v-bar v-bar-status" data-v-closed hidden>
+      <span class="v-status-text">Closed</span>
       <span class="v-sep" aria-hidden="true">·</span>
       <button class="v-action" type="button" data-v-reopen>Compare again</button>
     </div>
@@ -196,18 +196,18 @@ const INITIAL = 2
     const barWrap = root.querySelector<HTMLElement>('[data-v-bar-wrap]')!
     const compareBar = root.querySelector<HTMLElement>('[data-v-compare]')!
     const keptBar = root.querySelector<HTMLElement>('[data-v-kept]')!
-    const discardedBar = root.querySelector<HTMLElement>('[data-v-discarded]')!
+    const closedBar = root.querySelector<HTMLElement>('[data-v-closed]')!
     const prevBtn = root.querySelector<HTMLButtonElement>('[data-v-prev]')!
     const nextBtn = root.querySelector<HTMLButtonElement>('[data-v-next]')!
     const useBtn = root.querySelector<HTMLButtonElement>('[data-v-use]')!
-    const discardBtn = root.querySelector<HTMLButtonElement>('[data-v-discard]')!
+    const closeBtn = root.querySelector<HTMLButtonElement>('[data-v-close]')!
     const undoBtn = root.querySelector<HTMLButtonElement>('[data-v-undo]')!
     const reopenBtn = root.querySelector<HTMLButtonElement>('[data-v-reopen]')!
     const announce = root.querySelector<HTMLElement>('[data-v-announce]')!
 
     const total = panels.length
     let current = Number(root.dataset.index ?? 2)
-    let mode: 'compare' | 'kept' | 'discarded' = 'compare'
+    let mode: 'compare' | 'kept' | 'closed' = 'compare'
 
     const page = root.closest<HTMLElement>('[data-page]')
     const inDemo = () => Boolean(page?.classList.contains('is-demo'))
@@ -243,7 +243,7 @@ const INITIAL = 2
       })
       compareBar.hidden = mode !== 'compare'
       keptBar.hidden = mode !== 'kept'
-      discardedBar.hidden = mode !== 'discarded'
+      closedBar.hidden = mode !== 'closed'
     }
 
     const step = (delta: number) => {
@@ -253,12 +253,13 @@ const INITIAL = 2
       say(labels[current]?.textContent?.trim() ?? '')
     }
 
-    const discard = () => {
+    // × closes the bar and changes nothing else, as in the app: the card keeps the version it
+    // shows. Compare again is the demo's way back in.
+    const close = () => {
       if (inDemo() || mode !== 'compare') return
-      current = 0
-      mode = 'discarded'
+      mode = 'closed'
       render()
-      say('Original restored.')
+      say('Closed. Nothing changed.')
       reopenBtn.focus({ preventScroll: true })
     }
 
@@ -281,10 +282,10 @@ const INITIAL = 2
       useBtn.focus({ preventScroll: true })
     })
 
-    discardBtn.addEventListener('click', discard)
+    closeBtn.addEventListener('click', close)
 
     reopenBtn.addEventListener('click', () => {
-      if (inDemo() || mode !== 'discarded') return
+      if (inDemo() || mode !== 'closed') return
       mode = 'compare'
       render()
       say(`Comparing ${labels[current]?.textContent?.trim() ?? ''}.`)
@@ -302,7 +303,7 @@ const INITIAL = 2
         step(1)
       } else if (event.key === 'Escape') {
         event.preventDefault()
-        discard()
+        close()
       }
     })
   }

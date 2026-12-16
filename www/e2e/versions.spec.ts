@@ -42,7 +42,7 @@ test.describe('Compare versions', () => {
     await expect(activeLabel()).toHaveText('3 of 5 · Tighter hierarchy')
   })
 
-  test('Use this collapses to 1 file changed with Undo, and Discard / Esc resets cleanly', async ({
+  test('Use this collapses to 1 file changed with Undo, and × / Esc only closes', async ({
     page,
   }) => {
     const root = page.locator('[data-versions]')
@@ -64,19 +64,21 @@ test.describe('Compare versions', () => {
     await expect(activeLabel()).toHaveText('4 of 5 · Compact row')
     await expect(root.getByRole('button', { name: 'Use this' })).toBeFocused()
 
-    await root.getByRole('button', { name: 'Discard versions' }).click()
-    await expect(root).toHaveAttribute('data-state', 'discarded')
-    await expect(root.locator('[data-v-discarded]')).toContainText('Original restored')
+    await root.getByRole('button', { name: 'Close versions' }).click()
+    await expect(root).toHaveAttribute('data-state', 'closed')
+    await expect(root.locator('[data-v-closed]')).toContainText('Closed')
+    await expect(root.locator('[data-v-panel="3"]')).toHaveAttribute('data-active', 'true')
     await expect(root.getByRole('button', { name: 'Compare again' })).toBeFocused()
     expect(Math.abs(((await root.boundingBox())?.height ?? 0) - initial.height)).toBeLessThan(0.5)
 
     await root.getByRole('button', { name: 'Compare again' }).click()
     await expect(root).toHaveAttribute('data-state', 'compare')
-    await expect(activeLabel()).toHaveText('1 of 5 · Original')
+    await expect(activeLabel()).toHaveText('4 of 5 · Compact row')
     await expect(root.getByRole('button', { name: 'Next version' })).toBeFocused()
 
     await page.keyboard.press('Escape')
-    await expect(root).toHaveAttribute('data-state', 'discarded')
+    await expect(root).toHaveAttribute('data-state', 'closed')
+    await expect(activeLabel()).toHaveText('4 of 5 · Compact row')
   })
 
   test('is inert while the page demo is active', async ({ page }) => {
@@ -116,7 +118,7 @@ test.describe('Compare versions', () => {
     await root.getByRole('button', { name: 'Undo' }).click()
     expect(Math.abs(((await root.boundingBox())?.height ?? 0) - initial.height)).toBeLessThan(0.5)
 
-    await root.getByRole('button', { name: 'Discard versions' }).click()
+    await root.getByRole('button', { name: 'Close versions' }).click()
     expect(Math.abs(((await root.boundingBox())?.height ?? 0) - initial.height)).toBeLessThan(0.5)
 
     await root.getByRole('button', { name: 'Compare again' }).click()
