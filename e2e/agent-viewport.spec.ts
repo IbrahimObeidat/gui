@@ -89,6 +89,28 @@ function reloadDuringNextCapture({ BrowserWindow, WebContentsView }: ElectronMod
   }
 }
 
+/**
+ * Runs in main: from now on, counts the preview's captures Chromium draws for
+ * (`guiDrawnCaptures`); whether the preview is in sight, where captures copy it instead.
+ */
+function countDrawnCaptures({ BrowserWindow, WebContentsView }: ElectronModule) {
+  const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
+    (child): child is InstanceType<typeof WebContentsView> =>
+      child instanceof WebContentsView && /^https?:\/\//.test(child.webContents.getURL()),
+  )
+  if (!view) throw new Error('No preview')
+  const counted = globalThis as { guiDrawnCaptures?: number }
+  counted.guiDrawnCaptures = 0
+  const dbg = view.webContents.debugger
+  const send = dbg.sendCommand.bind(dbg)
+  dbg.sendCommand = (method: string, params?: object, sessionId?: string) => {
+    if (method === 'Page.captureScreenshot')
+      counted.guiDrawnCaptures = (counted.guiDrawnCaptures ?? 0) + 1
+    return send(method, params, sessionId)
+  }
+  return view.webContents.mainFrame.visibilityState === 'visible'
+}
+
 /** No morph moving the preview now. */
 const resting = (session: GuiSession) =>
   session.app.evaluate(
@@ -222,9 +244,37 @@ test("the user's viewport pick during the agent's checks stays", async ({ launch
   expect((await recorded(session, 'tablet')).viewports).toEqual(['tablet', 'mobile', 'tablet'])
 })
 
+// Chromium's capture draws the live page at the capture's own offset and scale until it's
+// done: each screenshot, and each frame of a filming, flashed the preview small into a corner.
+// The page in sight is copied as it's drawn instead.
+test('screenshots and filming of the page in sight leave the preview as it is', async ({
+  launch,
+}) => {
+  const session = await launch({ fixture: 'vite' })
+  await session.waitForPreview()
+  await installToolAgent(session)
+  const inSight = await session.app.evaluate(countDrawnCaptures)
+  test.skip(!inSight, 'Another window covers the preview, where captures are drawn for it')
+  const results = await ask(session, [
+    { name: 'preview_screenshot', args: {} },
+    { name: 'preview_screenshot', args: { selector: 'button' } },
+    { name: 'preview_motion', args: { durationMs: 300, frames: 4 } },
+  ])
+  for (const result of results) {
+    expect(result.isError, JSON.stringify(result)).not.toBe(true)
+    expect(result.content.some((item) => item.type === 'image')).toBe(true)
+  }
+  expect(
+    await session.app.evaluate(
+      () => (globalThis as { guiDrawnCaptures?: number }).guiDrawnCaptures,
+    ),
+  ).toBe(0)
+})
+
 // A capture the page reloads under never comes back from Chromium, which until then draws the
 // page at the capture's own clip and scale: the user's device frame was left showing their
-// page shrunk into a corner, through reloads, until they changed the frame.
+// page shrunk into a corner, through reloads, until they changed the frame. A full page is
+// past what's in sight, so Chromium draws it.
 test("a reload during the agent's screenshot leaves the device frame as it was", async ({
   launch,
 }) => {
@@ -246,15 +296,13 @@ test("a reload during the agent's screenshot leaves the device frame as it was",
     'the laptop frame, filled by the page',
   )
 
-  for (const args of [{}, { fullPage: true }]) {
-    await session.app.evaluate(reloadDuringNextCapture)
-    const [shot] = await ask(session, [{ name: 'preview_screenshot', args }])
-    await waitFor(filled, `the page filling the laptop frame after ${JSON.stringify(args)}`, {
-      timeout: 10_000,
-    })
-    expect(await viewport(session)).toBe('laptop')
-    // Taken again once the page reloaded.
-    expect(shot.isError, JSON.stringify(shot)).not.toBe(true)
-    expect(shot.content.some((item) => item.type === 'image')).toBe(true)
-  }
+  await session.app.evaluate(reloadDuringNextCapture)
+  const [shot] = await ask(session, [{ name: 'preview_screenshot', args: { fullPage: true } }])
+  await waitFor(filled, 'the page filling the laptop frame after the screenshot', {
+    timeout: 10_000,
+  })
+  expect(await viewport(session)).toBe('laptop')
+  // Taken again once the page reloaded.
+  expect(shot.isError, JSON.stringify(shot)).not.toBe(true)
+  expect(shot.content.some((item) => item.type === 'image')).toBe(true)
 })

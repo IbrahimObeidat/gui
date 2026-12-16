@@ -644,13 +644,16 @@ test("the agent is told the viewport, and its screenshots are the device's size"
   )
 
   // preview_screenshot captures what the user sees, at the device's CSS size: the visible
-  // 1440×900, scaled only to fit the agent's image limit, never to the frame's scale.
+  // 1440×900, as fine as the agent's image limit allows, or, copied from the screen where the
+  // frame draws it coarser than that, as drawn, though never under a pixel a CSS pixel.
   const dpr = await (await session.previewPage()).evaluate(() => devicePixelRatio)
   const fitted = Math.min(1, 1600 / (1440 * dpr), 1960 / (900 * dpr))
   const shot = JSON.parse((await ask(session, 'SHOT {}')).answer) as ShotReply
   expect(shot.note).toMatch(/^viewport at viewport width 1440px /)
-  expect(shot.size?.width).toBe(Math.round(1440 * fitted * dpr))
-  expect(shot.size?.height).toBe(Math.round(900 * fitted * dpr))
+  const width = shot.size?.width ?? 0
+  expect(width).toBeLessThanOrEqual(Math.round(1440 * fitted * dpr))
+  expect(width).toBeGreaterThanOrEqual(Math.min(1440, Math.round(1440 * fitted * dpr)) - 2)
+  expect((shot.size?.height ?? 0) / width).toBeCloseTo(900 / 1440, 2)
 
   // A width of its own shows its viewport for the capture (Mobile), then the laptop comes back.
   const narrow = JSON.parse((await ask(session, 'SHOT {"width":390}')).answer) as ShotReply

@@ -1,5 +1,26 @@
-import type { WebContents } from 'electron'
+import type { NativeImage, WebContents } from 'electron'
+import { type ViewportRect, viewportRect, viewRectFromViewport } from '../shared/coords'
 import { CaptureInterrupted } from './errors'
+
+/**
+ * Two ways to picture the page. Chromium's own capture (`Page.captureScreenshot`) draws the
+ * page again for it: it can reach past the viewport and lay out at another width, but until
+ * it's done the live preview is drawn at the capture's offset and scale, so the user sees the
+ * page flash small into a corner (`awaitCapture`). A copy of what's on screen (`copyShown`)
+ * changes nothing the user sees; it has only what the preview shows, as it shows it.
+ */
+
+/** How long a page on screen gets to draw two frames before a copy gives up on it. */
+const DRAWN_TIMEOUT_MS = 300
+
+/** Resolves once the page has drawn two more frames: a change made before is on screen. */
+const TWO_FRAMES =
+  'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))'
+
+/** The inspector's protocol commands (Inspector.command). */
+interface Commands {
+  command<T>(method: string, params?: Record<string, unknown>): Promise<T>
+}
 
 /**
  * Waits for a page capture Chromium is taking (`sent`). For a capture Chromium draws the page
@@ -37,5 +58,93 @@ export async function awaitCapture<T>(
     throw error
   } finally {
     stop()
+  }
+}
+
+/**
+ * Whether the page is on screen: its view showing, in a window that isn't minimized or
+ * covered. Then Chromium keeps drawing it, and the frame it drew last is what the user sees.
+ */
+export function onScreen(wc: WebContents): boolean {
+  try {
+    return !wc.isDestroyed() && wc.mainFrame?.visibilityState === 'visible'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Waits for the page to draw two more frames, so a change made before (a scroll, a style, our
+ * highlight hidden) is on screen; false when it doesn't within DRAWN_TIMEOUT_MS (out of sight,
+ * or too busy to draw). Runs in Gui's world, where page scripts can't patch
+ * requestAnimationFrame.
+ */
+export async function drawnAgain(inspector: Commands): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    const { frameTree } = await inspector.command<{ frameTree: { frame: { id: string } } }>(
+      'Page.getFrameTree',
+    )
+    const { executionContextId } = await inspector.command<{ executionContextId: number }>(
+      'Page.createIsolatedWorld',
+      { frameId: frameTree.frame.id, worldName: 'gui-tools' },
+    )
+    const drawn = inspector
+      .command<{ result: { value?: unknown } }>('Runtime.evaluate', {
+        expression: TWO_FRAMES,
+        contextId: executionContextId,
+        awaitPromise: true,
+        returnByValue: true,
+      })
+      .then(
+        ({ result }) => result.value === true,
+        () => false,
+      )
+    const late = new Promise<false>((resolve) => {
+      timer = setTimeout(resolve, DRAWN_TIMEOUT_MS, false)
+    })
+    return await Promise.race([drawn, late])
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Copies `area` (viewport CSS px) of the page from the frame on screen, where the view draws
+ * the page at `viewScale` from its top-left corner (viewport.ts) and shows `viewport` of it:
+ * at the screen's resolution, to the nearest pixel of the view. Nothing the user sees
+ * changes. Null when not all of `area` is on screen, or the copy fails.
+ */
+export async function copyShown(
+  wc: Pick<WebContents, 'capturePage'>,
+  area: ViewportRect,
+  viewport: { width: number; height: number },
+  viewScale: number,
+): Promise<NativeImage | null> {
+  const inside =
+    area.x >= -1 &&
+    area.y >= -1 &&
+    area.x + area.width <= viewport.width + 1 &&
+    area.y + area.height <= viewport.height + 1
+  if (!inside || !(viewScale > 0)) return null
+  const want = viewRectFromViewport(area, viewScale)
+  const shown = viewRectFromViewport(viewportRect(0, 0, viewport.width, viewport.height), viewScale)
+  const left = Math.max(0, Math.round(want.x))
+  const top = Math.max(0, Math.round(want.y))
+  const right = Math.min(Math.floor(shown.width), Math.round(want.x + want.width))
+  const bottom = Math.min(Math.floor(shown.height), Math.round(want.y + want.height))
+  if (right - left < 1 || bottom - top < 1) return null
+  try {
+    const image = await wc.capturePage({
+      x: left,
+      y: top,
+      width: right - left,
+      height: bottom - top,
+    })
+    return image.isEmpty() ? null : image
+  } catch {
+    return null
   }
 }

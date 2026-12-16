@@ -62,10 +62,19 @@ function page(options: {
   snapshotValue?: unknown
   /** Approved remote origin when previewing a remote dev server */
   remoteOrigin?: string | null
+  /** The preview is on screen (its page visible), so captures can copy from it */
+  shown?: boolean
+  /** The page's devicePixelRatio, and the screen's */
+  dpr?: number
+  /** Whether the page draws the frames a copy waits for */
+  draws?: boolean
 }) {
   const sent: { method: string; params?: Record<string, unknown> }[] = []
   let withoutHighlightCalls = 0
   const captures: Record<string, unknown>[] = []
+  /** Each rect copied from the screen (capturePage), in view pixels */
+  const copies: { x: number; y: number; width: number; height: number }[] = []
+  const dpr = options.dpr ?? 1
   const pointerMoves: { at: { x: number; y: number }; options?: Record<string, unknown> }[] = []
   const pointerScrolls: (number | undefined)[] = []
   const pointerShowAts: { x: number; y: number }[] = []
@@ -89,7 +98,9 @@ function page(options: {
     'Input.dispatchKeyEvent': () => ({}),
     'Runtime.evaluate': (params) => {
       const expr = String(params?.expression ?? '')
-      if (expr === 'devicePixelRatio') return { result: { value: 1 } }
+      if (expr === 'devicePixelRatio') return { result: { value: dpr } }
+      if (expr.includes('requestAnimationFrame'))
+        return options.draws === false ? new Promise(() => {}) : { result: { value: true } }
       if (expr.includes('document.activeElement') && options.focusedCenter)
         return { result: { value: options.focusedCenter } }
       if (expr.includes('Main document only') && options.snapshotValue !== undefined)
@@ -145,6 +156,16 @@ function page(options: {
     // A redirect: one load stops, and the next is already under way.
     on: (_event: string, listener: () => void) => setTimeout(listener, 10),
     off: () => undefined,
+    ...(options.shown !== undefined
+      ? {
+          mainFrame: { visibilityState: options.shown ? 'visible' : 'hidden' },
+          // At the screen's resolution, as Electron copies it.
+          capturePage: async (rect: { x: number; y: number; width: number; height: number }) => {
+            copies.push(rect)
+            return new FakeImage(rect.width * dpr, rect.height * dpr)
+          },
+        }
+      : {}),
   }
   const deps = {
     wc,
@@ -196,6 +217,7 @@ function page(options: {
     tools: new PreviewTools(deps),
     sent,
     captures,
+    copies,
     withoutHighlightCalls: () => withoutHighlightCalls,
     pointerMoves,
     pointerScrolls,
@@ -554,6 +576,74 @@ describe('preview polish: no highlight strobe, no off-screen screenshot scroll, 
     await tools.shown().input((interactions) => interactions.press('Enter'))
     expect(pointerShowAts).toEqual([{ x: 120, y: 240 }])
     expect(pointerKeys).toEqual(['Enter'])
+  })
+})
+
+// Chromium's capture draws the live page at its own offset and scale until it's done, which
+// flashed the preview small into a corner for every screenshot (page-capture.ts).
+describe("screenshots of the page in sight are copied from the screen, so the preview doesn't flash", () => {
+  test('the view as the user sees it: nothing is drawn for the capture', async () => {
+    const { tools, captures, copies, withoutHighlightCalls } = page({ shown: true })
+    const shot = await tools.shown().screenshot({})
+    expect(captures).toHaveLength(0)
+    expect(copies).toEqual([{ x: 0, y: 0, width: 800, height: 600 }])
+    expect(withoutHighlightCalls()).toBe(1)
+    expect(shot).toMatchObject({
+      mimeType: 'image/png',
+      width: 800,
+      height: 600,
+      viewportWidth: 800,
+      area: { x: 0, y: 0, width: 800, height: 600 },
+      cutAt: null,
+    })
+  })
+
+  test("an element in a device frame: its part of the frame as drawn, at the screen's resolution", async () => {
+    const { tools, captures, copies } = page({ shown: true, viewScale: 0.5, dpr: 2, scroll: 200 })
+    const shot = await tools.shown().screenshot({ selector: 'button' })
+    expect(captures).toHaveLength(0)
+    // The button's box with its margin, 24,84 132×82 in the viewport, drawn at half size.
+    expect(copies).toEqual([{ x: 12, y: 42, width: 66, height: 41 }])
+    expect(shot).toMatchObject({
+      width: 132,
+      height: 82,
+      area: { x: 24, y: 284, width: 132, height: 82 },
+    })
+  })
+
+  test('a copy larger than the agent takes in is made smaller', async () => {
+    const { tools, copies } = page({ shown: true, dpr: 3 })
+    const shot = await tools.shown().screenshot({ area: { x: 0, y: 0, width: 800, height: 100 } })
+    // 2400 px wide on screen; 1600 is the most the agent takes in.
+    expect(copies).toEqual([{ x: 0, y: 0, width: 800, height: 100 }])
+    expect(shot).toMatchObject({ width: 1600, height: 200 })
+  })
+
+  test("the user's own screenshot is copied only where the page is drawn at its own size", async () => {
+    const own = page({ shown: true, dpr: 2 })
+    const shot = await own.tools.shown().screenshot({ fullResolution: true })
+    expect(own.captures).toHaveLength(0)
+    expect(shot).toMatchObject({ mimeType: 'image/png', width: 1600, height: 1200 })
+    // A device frame drawing it smaller: Chromium draws it at the page's size.
+    const framed = page({ shown: true, dpr: 2, viewScale: 0.8 })
+    await framed.tools.shown().screenshot({ fullResolution: true })
+    expect(framed.captures).toHaveLength(1)
+    expect(framed.copies).toHaveLength(0)
+  })
+
+  test('out of sight, past the viewport, too small to read or not drawing: drawn as before', async () => {
+    for (const [options, screenshot] of [
+      [{ shown: false }, {}],
+      [{ shown: true }, { fullPage: true }],
+      // A device frame drawing the page under an image pixel a CSS pixel
+      [{ shown: true, viewScale: 0.4, dpr: 2 }, {}],
+      [{ shown: true, draws: false }, {}],
+    ] as const) {
+      const { tools, captures, copies } = page(options)
+      await tools.shown().screenshot(screenshot)
+      expect(captures, JSON.stringify(options)).toHaveLength(1)
+      expect(copies, JSON.stringify(options)).toHaveLength(0)
+    }
   })
 })
 

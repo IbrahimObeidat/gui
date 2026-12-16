@@ -3,8 +3,10 @@ import {
   CROP_MARGIN,
   type PageRect,
   pagePoint,
+  pageRectFrom,
   pageRectFromViewport,
   viewportRectFrom,
+  viewportRectFromPage,
 } from '../shared/coords'
 import type { PreviewTarget } from '../shared/device'
 import { shortcutText } from '../shared/shortcuts'
@@ -22,6 +24,7 @@ import { alignGuides, describeAlignment } from './guide-alignment'
 import type { ContrastInfo } from './inspect-details'
 import type { ForcedState, Inspector, InspectorSession } from './inspector'
 import { isLoopback } from './loopback'
+import { copyShown, drawnAgain, onScreen } from './page-capture'
 import { PhoneTools, phoneRefusal, type ShownPhone } from './phone-tools'
 import { type AgentPointer, type InputPace, PreviewInteractions } from './preview-interactions'
 import { type MotionRequest, planMotion } from './preview-motion-format'
@@ -751,6 +754,20 @@ export class PageTools {
         ? 1
         : Math.min(1, MAX_IMAGE_WIDTH / (clip.width * dpr), MAX_IMAGE_HEIGHT / (clip.height * dpr))
       const jpeg = !options.fullResolution && options.fullPage === true && !options.selector
+      // What's in sight is copied as the user sees it; only the rest is drawn for the capture.
+      const shown = emulated
+        ? null
+        : await this.captureShown(clip, visible, scale, dpr, {
+            jpeg,
+            exact: options.fullResolution === true,
+          })
+      if (shown)
+        return {
+          ...shown,
+          viewportWidth,
+          cutAt: clip.height < fullHeight ? Math.round(clip.height) : null,
+          fullHeight,
+        }
       const { data } = await this.page.inspector.captureScreenshot({
         format: jpeg ? 'jpeg' : 'png',
         quality: jpeg ? 80 : undefined,
@@ -780,6 +797,55 @@ export class PageTools {
       }
       if (emulated) await this.page.restoreViewport().catch(() => undefined)
       if (emulated || scrolled) await this.restoreWindowScroll(initial).catch(() => undefined)
+    }
+  }
+
+  /**
+   * `clip` copied from the frame on screen, at `scale` × `dpr` image pixels per CSS pixel at
+   * most, rather than drawn again for the capture, which flashes the preview (page-capture.ts).
+   * Null when a copy can't stand in: the preview isn't in sight, nor all of `clip`, or a device
+   * frame draws the page smaller than wanted: under an image pixel a CSS pixel, short of the
+   * detail asked for, or at all when `exact` (the user's own screenshot, at the page's size).
+   */
+  private async captureShown(
+    clip: Clip,
+    visible: Clip,
+    scale: number,
+    dpr: number,
+    { jpeg, exact }: { jpeg: boolean; exact: boolean },
+  ) {
+    const { wc, inspector } = this.page
+    const viewScale = this.page.viewScale()
+    if (!onScreen(wc) || !contains(visible, clip)) return null
+    const wanted = exact ? scale * dpr : Math.min(scale * dpr, 1)
+    if (viewScale * dpr < wanted - 1e-6) return null
+    if (!(await drawnAgain(inspector))) return null
+    const scroll = pagePoint(visible.x, visible.y)
+    const copy = await copyShown(
+      wc,
+      viewportRectFromPage(pageRectFrom(clip), scroll),
+      visible,
+      viewScale,
+    )
+    if (!copy) return null
+    // With the detail asked for, the size Chromium would have made it; drawn coarser than that
+    // (a small device frame), as drawn. Of `clip` either way, to the nearest pixel of the view.
+    const full = {
+      width: Math.max(1, Math.round(clip.width * scale * dpr)),
+      height: Math.max(1, Math.round(clip.height * scale * dpr)),
+    }
+    const size = copy.getSize()
+    const image =
+      size.width < full.width || (size.width === full.width && size.height === full.height)
+        ? copy
+        : copy.resize({ ...full, quality: 'best' })
+    const { width, height } = image.getSize()
+    return {
+      data: (jpeg ? image.toJPEG(80) : image.toPNG()).toString('base64'),
+      mimeType: jpeg ? ('image/jpeg' as const) : ('image/png' as const),
+      width,
+      height,
+      area: { x: clip.x, y: clip.y, width: clip.width, height: clip.height },
     }
   }
 
@@ -1206,6 +1272,7 @@ export class PreviewTools extends PageTools {
       {
         wc: this.deps.wc,
         inspector: this.deps.inspector,
+        viewScale: () => this.deps.viewScale(),
         assertLoaded: () => this.assertLoaded(),
         input: (action) => this.input(action, { atOnce: true }),
       },

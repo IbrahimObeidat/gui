@@ -1,6 +1,13 @@
-import { nativeImage, type WebContents } from 'electron'
-import { type PageRect, pagePoint, pageRectFromViewport, viewportRectFrom } from '../shared/coords'
+import { type NativeImage, nativeImage, type WebContents } from 'electron'
+import {
+  type PageRect,
+  pagePoint,
+  pageRectFromViewport,
+  viewportRectFrom,
+  viewportRectFromPage,
+} from '../shared/coords'
 import type { Inspector } from './inspector'
+import { copyShown, drawnAgain, onScreen } from './page-capture'
 import type { PreviewInteractions } from './preview-interactions'
 import {
   type Bitmap,
@@ -37,6 +44,8 @@ const MOTION_WORLD = 1004
 export interface MotionDeps {
   wc: WebContents
   inspector: Inspector
+  /** How large the page is drawn in the user's device frame (PageDeps.viewScale) */
+  viewScale: () => number
   assertLoaded: () => void
   /** The agent's input, marked as its own (PageTools.input) */
   input: <T>(action: (interactions: PreviewInteractions) => Promise<T>) => Promise<T>
@@ -57,7 +66,7 @@ interface LayoutMetrics {
 interface Frame {
   /** Wall-clock ms from the start of filming */
   at: number
-  data: string | null
+  image: NativeImage | null
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -144,9 +153,14 @@ async function cropArea(inspector: Inspector, selector: string): Promise<PageRec
   })
 }
 
-/** Frames on schedule from `start`, each from the surface as composited. */
+/**
+ * Frames on schedule from `start`. While the page is on screen (`shown`) each is copied from
+ * the frame the user sees; otherwise Chromium draws each for the capture, which in sight would
+ * flash the preview frame by frame (page-capture.ts).
+ */
 async function capture(
-  inspector: Inspector,
+  deps: Pick<MotionDeps, 'wc' | 'inspector' | 'viewScale'>,
+  shown: boolean,
   plan: MotionPlan,
   crop: PageRect | null,
   layout: SheetLayout,
@@ -161,37 +175,72 @@ async function capture(
     let at = now() - start
     try {
       // The viewport's area moves as the page scrolls; an element's stays put in the page.
-      const area = crop ?? (await visibleArea(inspector))
-      const scale = Math.min(1, layout.cellWidth / (area.width * dpr))
-      const sent = now()
-      const { data } = await inspector.captureScreenshot({
-        format: 'jpeg',
-        quality: 85,
-        clip: { x: area.x, y: area.y, width: area.width, height: area.height, scale },
-        captureBeyondViewport: false,
-        fromSurface: true,
-      })
-      // It draws a fresh frame and reads it back (35–60 ms in all), so the frame shows the
-      // page about halfway through the call rather than as it was when asked.
-      at = (sent + now()) / 2 - start
-      frames.push({ at, data })
+      const visible = await visibleArea(deps.inspector)
+      const area = crop ?? visible
+      const copied =
+        shown && onScreen(deps.wc) ? await midway(() => copyFrame(deps, area, visible)) : null
+      if (copied?.value) {
+        at = copied.drawnAt - start
+        // At once: a frame at the screen's resolution is many times a cell's size.
+        const { cellWidth: width, cellHeight: height } = layout
+        frames.push({ at, image: copied.value.resize({ width, height, quality: 'good' }) })
+        continue
+      }
+      const drawn = await midway(() => drawFrame(deps.inspector, area, layout, dpr))
+      at = drawn.drawnAt - start
+      frames.push({ at, image: nativeImage.createFromBuffer(Buffer.from(drawn.value, 'base64')) })
     } catch {
       // Mid-reload there can be nothing to capture for a moment.
-      frames.push({ at, data: null })
+      frames.push({ at, image: null })
     }
   }
   return frames
 }
 
-/** A captured JPEG at the sheet's cell size, as pixels; null when it can't be read. */
-function decode(data: string | null, width: number, height: number): Bitmap | null {
-  if (!data) return null
-  let image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
-  if (image.isEmpty()) return null
+/**
+ * What `read` returns, and when the frame it reads was drawn (epoch ms). Chromium's capture
+ * draws a fresh frame and reads it back (35–60 ms in all); a copy takes the next frame on
+ * screen. Either way the frame shows the page partway through, taken as halfway, rather than
+ * as it was when asked.
+ */
+async function midway<T>(read: () => Promise<T>) {
+  const sent = now()
+  const value = await read()
+  return { value, drawnAt: (sent + now()) / 2 }
+}
+
+/** `area` of the frame on screen, at the screen's resolution; null when it isn't all in sight. */
+async function copyFrame(
+  deps: Pick<MotionDeps, 'wc' | 'viewScale'>,
+  area: PageRect,
+  visible: PageRect,
+) {
+  const scroll = pagePoint(visible.x, visible.y)
+  return copyShown(deps.wc, viewportRectFromPage(area, scroll), visible, deps.viewScale())
+}
+
+/** `area` drawn by Chromium for the capture, about the cell's size: a JPEG, in base64. */
+async function drawFrame(inspector: Inspector, area: PageRect, layout: SheetLayout, dpr: number) {
+  const scale = Math.min(1, layout.cellWidth / (area.width * dpr))
+  const { data } = await inspector.captureScreenshot({
+    format: 'jpeg',
+    quality: 85,
+    clip: { x: area.x, y: area.y, width: area.width, height: area.height, scale },
+    captureBeyondViewport: false,
+    fromSurface: true,
+  })
+  return data
+}
+
+/** A frame at the sheet's cell size, as pixels; null when it can't be read. */
+function decode(image: NativeImage | null, width: number, height: number): Bitmap | null {
+  if (!image || image.isEmpty()) return null
   const size = image.getSize()
-  if (size.width !== width || size.height !== height)
-    image = image.resize({ width, height, quality: 'good' })
-  const pixels = image.toBitmap()
+  const sized =
+    size.width === width && size.height === height
+      ? image
+      : image.resize({ width, height, quality: 'good' })
+  const pixels = sized.toBitmap()
   if (pixels.length !== width * height * 4) return null
   return { width, height, pixels }
 }
@@ -266,6 +315,8 @@ async function film(deps: MotionDeps, plan: MotionPlan): Promise<FilmedMotion> {
     // After a replay's restart, so its own style changes aren't traced.
     trace = new RecordingTrace(wc, MOTION_WORLD)
     await trace.ready()
+    // Before the motion starts: the wait for the page to draw mustn't cost its first frames.
+    const shown = onScreen(wc) && (await drawnAgain(inspector))
 
     switch (plan.play) {
       case 'click':
@@ -294,13 +345,13 @@ async function film(deps: MotionDeps, plan: MotionPlan): Promise<FilmedMotion> {
     }
     const start = now()
     const frames = await inspector.exclusive((session) =>
-      session.withoutHighlight(() => capture(inspector, plan, crop, layout, dpr, start)),
+      session.withoutHighlight(() => capture(deps, shown, plan, crop, layout, dpr, start)),
     )
     const entries = await trace.finish(start, plan.filmingMs)
     trace = null
     deps.assertLoaded()
 
-    const bitmaps = frames.map((frame) => decode(frame.data, layout.cellWidth, layout.cellHeight))
+    const bitmaps = frames.map((frame) => decode(frame.image, layout.cellWidth, layout.cellHeight))
     if (bitmaps.every((bitmap) => !bitmap))
       throw new Error(
         'No frame could be captured; check the preview is showing the app and try again.',

@@ -1113,9 +1113,12 @@ test('at any zoom a pick finds the element, and the agent sees the page at its C
   })
   expect(tapped.tag).toBe('button')
   expect(tapped.viewport).toEqual({ width: 390, height: 844 })
+  // Zoomed out, the frame may draw it coarser than that: then it's copied from the screen as
+  // drawn (so the preview doesn't flash), though never under a pixel a CSS pixel.
   const mobile = JSON.parse(await ask(session, 'SHOT {}')) as Size
   const mobileFit = Math.min(1, 1600 / (390 * dpr), 1960 / (844 * dpr))
-  expect(mobile.width).toBe(Math.round(390 * mobileFit * dpr))
+  expect(mobile.width).toBeLessThanOrEqual(Math.round(390 * mobileFit * dpr))
+  expect(mobile.width).toBeGreaterThanOrEqual(Math.min(390, Math.round(390 * mobileFit * dpr)) - 2)
 })
 
 test('focus mode shows only the preview, and Esc or ⌘\\ brings back what was showing', async ({
