@@ -300,6 +300,12 @@ export function PickOverlay() {
     editingId !== null ? state.picked.findIndex((each) => each.id === editingId) : -1
   const editingPick = editingIndex >= 0 ? state.picked[editingIndex] : null
   const hoveredRect = state.hover?.rect ?? null
+  // What's under the pointer, outlined under what's picked, so a badge there stays whole.
+  const hovered = area || editingPick ? null : (state.hover ?? null)
+  // Something picked has its badge here and its marker in the message box. The label is for
+  // what a click would pick; over what's picked it would only cover the badge.
+  const hoveringPicked =
+    hoveredRect !== null && state.picked.some((each) => sameBox(each.rect, hoveredRect))
   const pickedRef =
     hoveredRect && state.picked.length > 0
       ? [...state.picked].reverse().find((each) => !sameBox(each.rect, hoveredRect))
@@ -342,6 +348,7 @@ export function PickOverlay() {
       {state.resolved?.map((item) => (
         <ResolvedOutline key={item.id} id={item.id} rect={item.rect} note={item.note} />
       ))}
+      {hovered && <Outline rect={hovered.rect} kind="hover" />}
       {state.picked.map((picked, i) => (
         <PickedOutline
           key={picked.id}
@@ -352,17 +359,14 @@ export function PickOverlay() {
           onEditNote={picked.id === 'pending' ? undefined : () => openNote(picked.id)}
         />
       ))}
-      {state.hover && !area && !editingPick && (
-        <>
-          <Outline rect={state.hover.rect} kind="hover" />
-          <AreaLabel rect={state.hover.rect} room={view}>
-            {state.hover.name && <span className="shrink-0 font-medium">{state.hover.name}</span>}
-            {state.hover.component && (
-              <span className="min-w-0 truncate opacity-75">{state.hover.component}</span>
-            )}
-            <span className="shrink-0 tabular-nums opacity-75">{state.hover.size}</span>
-          </AreaLabel>
-        </>
+      {hovered && !hoveringPicked && (
+        <AreaLabel rect={hovered.rect} room={view}>
+          {hovered.name && <span className="shrink-0 font-medium">{hovered.name}</span>}
+          {hovered.component && (
+            <span className="min-w-0 truncate opacity-75">{hovered.component}</span>
+          )}
+          <span className="shrink-0 tabular-nums opacity-75">{hovered.size}</span>
+        </AreaLabel>
       )}
       {spacing && (
         <SpacingOverlay spacing={spacing} room={view} outlineTarget={showTargetOutline} />

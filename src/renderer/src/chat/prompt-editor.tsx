@@ -20,16 +20,20 @@ function pickNumber(id: string) {
 }
 
 /**
- * A piece as a small tag in the sentence, here and in a sent message (turn-view.tsx): a 1px
- * ring (it takes no room) around a box a line-height shorter than the text's, on its baseline.
+ * A piece as a small tag in the sentence, here and in a sent message (turn-view.tsx): a tinted
+ * box a line-height shorter than the text's, on its baseline, so it never moves the line.
  */
-export const PIECE =
-  'inline-flex max-w-56 items-baseline gap-1 rounded-sm px-1 leading-4 text-muted select-none'
-/** A pick's ring is the page's blue: it is on the page. An image's is the neutral line. */
-export const PICK_PIECE = 'inset-ring inset-ring-accent'
-export const IMAGE_PIECE = 'inset-ring inset-ring-line-strong'
-/** A pick's number: plain digits in the blue, the name's size and weight. */
-export const PICK_NUMBER = 'shrink-0 text-accent-text tabular-nums'
+export const PIECE = 'inline-flex max-w-56 items-baseline gap-1 pr-1.5 leading-4 select-none'
+/**
+ * A pick is in the page's blue, led by the badge the page shows it with (PICK_NUMBER), and
+ * round like it: a pill a pixel around the badge.
+ */
+export const PICK_PIECE = 'rounded-full bg-accent-soft pl-px text-accent-text'
+/** An image is neutral, led by its thumbnail, its corners two pixels around the thumbnail's. */
+export const IMAGE_PIECE = 'rounded-md bg-fill pl-0.5 text-muted'
+/** A pick's number: the page's badge, small. */
+export const PICK_NUMBER =
+  'flex h-3.5 min-w-3.5 shrink-0 items-center justify-center self-center rounded-full bg-accent px-0.5 text-caption leading-none font-medium text-accent-fg tabular-nums'
 
 /** Each kind of piece as the message box draws it, redrawn when what it stands for changes. */
 const PIECE_VIEWS: Record<
@@ -76,7 +80,7 @@ const PIECE_VIEWS: Record<
       const { name, detail, where } = pickLabel(picked)
       dom.title = [[name, detail].filter(Boolean).join(' '), where].filter(Boolean).join('\n')
       dom.dataset.pickNumber = number
-      // The page's badge's number, as plain blue digits.
+      // The badge the page shows it with.
       const badge = document.createElement('span')
       badge.className = PICK_NUMBER
       badge.textContent = number
@@ -99,8 +103,8 @@ function pieceView(node: Node): NodeView {
   const dom = document.createElement('span')
   dom.contentEditable = 'false'
   dom.dataset.piece = kind
-  // Part of the sentence: a quiet outlined tag holding the number or thumbnail and the name.
-  // Shorter than the line and drawn with a ring, so a piece never moves it; tinted while selected.
+  // Part of the sentence: a tinted tag holding the badge or thumbnail and the name. Shorter
+  // than the line, so a piece never moves it; in a selection, it takes the selection's tint.
   dom.className = cn(
     PIECE,
     kind === 'pick' ? PICK_PIECE : IMAGE_PIECE,

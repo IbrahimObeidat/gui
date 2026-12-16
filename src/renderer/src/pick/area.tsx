@@ -161,7 +161,7 @@ export function PickedOutline({
       <Outline rect={rect} kind="picked">
         <Counter
           data-pick-badge={number}
-          className={cn('absolute size-5 shadow-raised ring-2 ring-raised', corner)}
+          className={cn('absolute size-5 shadow-raised ring-2 ring-knob', corner)}
         >
           {number}
         </Counter>
@@ -186,7 +186,7 @@ export function PickedOutline({
             event.stopPropagation()
             onEditNote()
           }}
-          className="pointer-events-auto flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full bg-accent text-caption font-medium text-accent-fg tabular-nums shadow-raised ring-2 ring-raised transition-[transform,opacity] motion-safe:[@media(hover:hover)_and_(pointer:fine)]:hover:scale-110 motion-safe:active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+          className="pointer-events-auto flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full bg-accent text-caption font-medium text-accent-fg tabular-nums shadow-raised ring-2 ring-knob transition-[transform,opacity] motion-safe:[@media(hover:hover)_and_(pointer:fine)]:hover:scale-110 motion-safe:active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
         >
           {number}
         </button>
@@ -224,7 +224,7 @@ export function ResolvedOutline({ id, rect, note }: { id: string; rect: Rect; no
       style={place(rect)}
     >
       <div className={cn('absolute flex items-center gap-1', corner)}>
-        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-success text-knob shadow-raised ring-2 ring-raised">
+        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-success text-knob shadow-raised ring-2 ring-knob">
           <Check className="size-3" />
         </span>
         {note && (
