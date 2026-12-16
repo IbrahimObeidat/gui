@@ -365,6 +365,12 @@ export function describeFollowUp(turn: Turn, images: boolean): ContentBlock[] {
       reply.length > MAX_FOLLOW_UP_REPLY ? `${reply.slice(0, MAX_FOLLOW_UP_REPLY)}…` : reply
     lines.push('You replied:', quote(cut))
   }
+  // Gui quit under it: whatever it got done is in the files, unrecorded.
+  if (turn.interrupted) {
+    lines.push(
+      'Gui closed while you were working on it, so you stopped partway. Some of your edits may already be made.',
+    )
+  }
   const changes = turn.changes ?? []
   if (changes.length) {
     lines.push(
@@ -574,6 +580,12 @@ export const TEXT_EDIT_PROMPT = 'Change this text.'
  * history and versions): the user's own change, with no agent turn behind it.
  */
 export const TEXT_EDITED_PROMPT = 'Edited text in the preview.'
+
+/**
+ * The message Resume sends, in place of words of the user's: it follows up on the turn Gui
+ * closing cut short, and `describeFollowUp` says what that turn was.
+ */
+export const RESUME_PROMPT = 'Pick up where you left off.'
 
 /** A text edit's old and new text, one line each, fenced as everything from the page is. */
 function fenceTextEdit({ before, after }: TextEdit) {

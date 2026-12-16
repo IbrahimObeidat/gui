@@ -1279,6 +1279,8 @@ export interface ChatMeta {
   redoTurnIds: string[]
   /** The latest turn, failed, which Retry sends again with what it carried; null otherwise */
   retryTurnId: string | null
+  /** The latest turn, cut short when Gui closed, which Resume asks the agent to finish; null otherwise */
+  resumeTurnId: string | null
   /**
    * The chat a new chat just took the place of, archived, so the empty chat can offer it
    * back; null once a message is sent, or when nothing was archived
@@ -1469,6 +1471,8 @@ export interface Turn {
   changes: FileChange[] | null
   /** The turn was interrupted (e.g. the app quit) before its changes were recorded, but it can still be undone */
   changesUnknown?: boolean
+  /** Gui closed while the agent worked on it, so its reply stopped partway (`ChatMeta.resumeTurnId`) */
+  interrupted?: boolean
   /** Reference images the user attached; thumbnails only (the full images went to the agent) */
   attachments?: { name: string; thumbnail: string }[]
   recordings?: RecordingAttachment[]

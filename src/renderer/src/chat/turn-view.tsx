@@ -39,6 +39,7 @@ import {
   Info,
   MousePointer2,
   Pencil,
+  Play,
   Redo2,
   Reply,
   RotateCw,
@@ -138,6 +139,8 @@ function AgentTurn({ turn, showRedo }: { turn: Turn; showRedo: boolean }) {
   const agent = useChat((s) => s.meta?.agentName ?? 'Agent')
   // Only while main still has what the message carried (its images too).
   const retryable = useChat((s) => s.meta?.retryTurnId === turn.id)
+  // The latest turn, cut short when Gui closed; undone, there's nothing to finish.
+  const resumable = useChat((s) => s.meta?.resumeTurnId === turn.id) && !turn.reverted
   return (
     <TurnPresentationScope id={turn.id}>
       <article className="flex flex-col gap-3">
@@ -194,9 +197,34 @@ function AgentTurn({ turn, showRedo }: { turn: Turn; showRedo: boolean }) {
           )}
           {turn.status === 'cancelled' && (
             <Row rowKey={end}>
-              <Badge icon={CircleSlash} className="self-start">
-                Stopped
-              </Badge>
+              {turn.interrupted ? (
+                <Note
+                  tone="info"
+                  stateKey="interrupted"
+                  action={
+                    resumable && (
+                      <Button
+                        size="sm"
+                        icon={Play}
+                        title={`Ask ${agent} to pick up where it left off`}
+                        onClick={() => {
+                          // The button goes as the message goes out: the keyboard waits in the box.
+                          focusComposer()
+                          gui.resume(turn.id)
+                        }}
+                      >
+                        Resume
+                      </Button>
+                    )
+                  }
+                >
+                  Gui closed before {agent} finished.
+                </Note>
+              ) : (
+                <Badge icon={CircleSlash} className="self-start">
+                  Stopped
+                </Badge>
+              )}
             </Row>
           )}
         </div>

@@ -221,6 +221,7 @@ const api: GuiApi = {
   moveQueued: send(Send.moveQueued),
   sendQueuedNow: send(Send.sendQueuedNow),
   retry: send(Send.retry),
+  resume: send(Send.resume),
   commitCanvas: send(Send.commitCanvas),
   showCanvasCommitMenu: send(Send.showCanvasCommitMenu),
   sendQueued: send(Send.sendQueued),

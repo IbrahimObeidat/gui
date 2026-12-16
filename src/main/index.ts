@@ -1562,6 +1562,7 @@ function registerIpc() {
   })
   on(Send.sendQueuedNow, (tab) => tab.sendQueuedNow())
   on(Send.retry, (tab, turnId) => isString(turnId) && tab.retryTurn(turnId))
+  on(Send.resume, (tab, turnId) => isString(turnId) && tab.resumeTurn(turnId))
   on(Send.commitCanvas, (tab, message) => {
     if (isString(message) && message.length <= 2000) void tab.commitCanvas(message)
   })

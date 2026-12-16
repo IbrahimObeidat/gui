@@ -105,6 +105,7 @@ import {
   type PromptGuides,
   type PromptViewport,
   placeCommand,
+  RESUME_PROMPT,
   steeredPrompts,
   TEXT_EDIT_PROMPT,
   TEXT_EDITED_PROMPT,
@@ -430,6 +431,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       popped: false,
       redoTurnIds: saved?.redo?.turnIds ?? [],
       retryTurnId: null,
+      resumeTurnId: null,
       archived: null,
       problems: [],
       queue: [],
@@ -442,6 +444,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       toolNotice: null,
     }
     this.load(saved)
+    this.meta = { ...this.meta, resumeTurnId: this.interruptedTurnId() }
     this.restoreQueue(saved?.queue ?? [])
     // Loaded from that file, so it's already saved there until something changes.
     this.history = new HistoryWriter(options.historyFile, () => this.savedChat(), {
@@ -608,6 +611,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       modeIsUsual: false,
       redoTurnIds: next?.redo?.turnIds ?? [],
       retryTurnId: null,
+      resumeTurnId: this.interruptedTurnId(),
       // Offered back only from an empty chat; one brought back was opened from the list.
       archived:
         archived && !next ? { id: archived.id, agentName: agentName(archived.agentId) } : null,
@@ -1122,6 +1126,45 @@ export class ChatController extends EventEmitter<ChatEvents> {
     }
     if (this.meta.queuePaused) this.patchMeta({ queuePaused: false, queuePauseReason: null })
     return this.startTurn(sent.text, sent.fix, sent.payload.images, sent.payload)
+  }
+
+  /** The latest turn, when Gui closed while the agent worked on it (`ChatMeta.resumeTurnId`). */
+  private interruptedTurnId() {
+    const last = this.records.at(-1)?.turn
+    return last?.interrupted ? last.id : null
+  }
+
+  /**
+   * Asks the agent to finish the latest turn, which Gui closing cut short: a message in Gui's
+   * words that follows up on it (`describeFollowUp` says it was cut short). What's picked
+   * stays for the user's next message. Messages left waiting go after it; while the agent
+   * needs setting up, it waits at the front of the queue, as a message sent then would.
+   */
+  resume(turnId: string): boolean {
+    if (this.disposed || this.lock || this.meta.resumeTurnId !== turnId) return false
+    const turn = this.records.find((record) => record.turn.id === turnId)?.turn
+    // Undone, there's nothing to finish; Redo brings it back.
+    if (!turn || turn.reverted) return false
+    const followUp = this.followUpFor(turnId)
+    this.ownSelection = []
+    try {
+      if (needsSetup(this.meta.agent)) {
+        const entry = this.queueEntry(RESUME_PROMPT, [], [], followUp)
+        if (!entry) return false
+        this.queued.set(entry.item.id, entry.payload)
+        this.patchMeta({
+          resumeTurnId: null,
+          queue: [entry.item, ...this.meta.queue],
+          queuePaused: true,
+          queuePauseReason: 'setup',
+        })
+        return true
+      }
+      if (this.meta.queuePaused) this.patchMeta({ queuePaused: false, queuePauseReason: null })
+      return this.startTurn(RESUME_PROMPT, null, [], null, [], followUp)
+    } finally {
+      this.ownSelection = null
+    }
   }
 
   /**
@@ -1675,6 +1718,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       },
     }
     if (this.meta.retryTurnId) this.patchMeta({ retryTurnId: null })
+    if (this.meta.resumeTurnId) this.patchMeta({ resumeTurnId: null })
     this.transcriptAgent ??= this.meta.agentId
     if (this.meta.archived) this.patchMeta({ archived: null })
     if (!fix && !queued && command !== 'alone') this.clearSentSelection()

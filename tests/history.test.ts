@@ -164,6 +164,7 @@ test('worker loads settle interrupted turns and permissions, preserving large st
     status: 'cancelled',
     endedAt: 1,
     changesUnknown: true,
+    interrupted: true,
   })
   expect(result?.turns[0].items[0]).toEqual({ id: 'response', kind: 'text', text })
   expect(result?.turns[0].items[1]).toMatchObject({ resolved: 'cancelled' })

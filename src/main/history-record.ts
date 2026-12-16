@@ -97,6 +97,7 @@ function settleTurn(turn: Turn, before: string | null): Turn {
     recordings,
     status: 'cancelled',
     endedAt: turn.startedAt,
+    interrupted: true,
     // Its edits were never diffed, but its starting checkpoint can still undo them.
     ...(before && turn.changes === null ? { changesUnknown: true } : {}),
   }

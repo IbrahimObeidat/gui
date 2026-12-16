@@ -1207,6 +1207,7 @@ export class ProjectTab implements ChatPanelOwner {
         popped: false,
         redoTurnIds: [],
         retryTurnId: null,
+        resumeTurnId: null,
         archived: null,
         problems: [],
         queue: [],
@@ -5394,6 +5395,10 @@ export class ProjectTab implements ChatPanelOwner {
 
   retryTurn(turnId: string) {
     this.resources.chat?.retry(turnId)
+  }
+
+  resumeTurn(turnId: string) {
+    this.resources.chat?.resume(turnId)
   }
 
   sendQueued(id: string) {
