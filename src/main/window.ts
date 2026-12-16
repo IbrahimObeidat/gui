@@ -534,7 +534,12 @@ export class ProjectWindow implements TabHost {
   // Plumbing
 
   private tabInfos(): TabInfo[] {
-    return this.list.map((tab) => ({ id: tab.id, title: tab.title, status: tab.status }))
+    return this.list.map((tab) => ({
+      id: tab.id,
+      title: tab.title,
+      kind: tab.kind,
+      status: tab.status,
+    }))
   }
 
   /** After the tabs changed: the traffic lights, the title and the chrome's state. */

@@ -5,6 +5,7 @@ import type { TabInfo, TabStatus, WindowState } from '../../../shared/types'
 import { gui } from '../lib/api'
 import { cn } from '../lib/cn'
 import { Plus } from '../lib/icons'
+import { KindIcon } from '../lib/kind-icon'
 import { animateFade, animateSpring, motionMs, prefersReducedMotion } from '../lib/motion'
 import { StatusDot } from '../lib/status'
 import {
@@ -371,13 +372,21 @@ export function TabStrip({ state }: { state: WindowState }) {
                 }
                 className={cn(
                   TAB_LABEL,
-                  'flex-1 pr-7 pl-2.5',
+                  'flex-1 pr-7 pl-1',
                   // Carried, it stays solid rather than dimmed as pressed.
                   !dragged && PRESS,
                 )}
               >
+                <KindIcon
+                  kind={tab.kind}
+                  size="sm"
+                  className={cn(
+                    'transition-colors',
+                    !active && 'text-subtle group-hover:text-muted',
+                  )}
+                />
+                <span className="min-w-0 flex-1 truncate">{name}</span>
                 {tab.status !== 'idle' && <StatusMark status={tab.status} />}
-                <span className="truncate">{name}</span>
               </button>
               {/* The pointer's way to close; the keyboard's is Delete on the tab, or ⌘W. On a
                   tab that isn't shown it fades in with the pointer, and while the tab has focus. */}
@@ -432,9 +441,8 @@ function growIn(el: HTMLElement) {
 
 /**
  * The agent working, a permission card waiting for an answer (an accent StatusDot), or
- * something that failed, in one 12px slot so names line up whichever it is.
- * An idle tab has none, so its name starts at the tab's inset rather than after an empty
- * slot. The tab's name says which to assistive tech.
+ * something that failed, in one 12px slot after the tab's name so the leading icon and title
+ * never shift as status changes. The tab's name says which to assistive tech.
  */
 function StatusMark({ status }: { status: TabStatus }) {
   return (

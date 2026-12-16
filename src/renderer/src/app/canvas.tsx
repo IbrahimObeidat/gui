@@ -42,6 +42,7 @@ import {
   Wrench,
   X,
 } from '../lib/icons'
+import { KindIcon } from '../lib/kind-icon'
 import { PathText } from '../lib/path-text'
 import { Banner, Card, GroupLabel, List, ListItem, ListRow, Message } from '../lib/surface'
 import { timeAgo } from '../lib/time'
@@ -1406,6 +1407,7 @@ function StartScreen({ state }: { state: WindowState }) {
                 <div className="group relative">
                   <ListRow
                     flush
+                    leading={<KindIcon kind="canvas" />}
                     onClick={() => gui.openBoard(board.id)}
                     heading={board.name.trim() || 'Untitled canvas'}
                     detail={
@@ -1506,6 +1508,7 @@ function RecentRow({
       <div className="group relative">
         <ListRow
           flush
+          leading={<KindIcon kind={kind} />}
           onClick={() => void gui.openRecent(root)}
           disabled={remove.pending}
           heading={title}

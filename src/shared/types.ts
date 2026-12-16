@@ -623,11 +623,15 @@ export type ToolbarMenuItem =
  */
 export type TabStatus = 'idle' | 'working' | 'attention' | 'error'
 
-/** A tab in a window's tab strip: one project with its own preview, chat and dev server */
+/** What a tab holds: a project, a canvas, a remote preview, or the start screen (`new`). */
+export type TabKind = 'new' | 'project' | 'canvas' | 'remote'
+
+/** A tab in a window's tab strip: a project, a canvas, a remote preview, or a new tab */
 export interface TabInfo {
   id: string
-  /** The project's name; null for a start-screen tab */
+  /** The project or canvas's name; null for a start-screen tab */
   title: string | null
+  kind: TabKind
   status: TabStatus
 }
 

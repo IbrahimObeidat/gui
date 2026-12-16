@@ -234,7 +234,9 @@ test('projects open as tabs, each with its own preview, chat and dev server', as
   const recorded = await useTabsAgent(session)
 
   // One tab: no tab strip, the window as it's always been.
-  expect(first.tabs).toEqual([{ id: first.activeTab, title: name, status: 'idle' }])
+  expect(first.tabs).toEqual([
+    { id: first.activeTab, title: name, kind: 'project', status: 'idle' },
+  ])
   await expect(tabStrip(session)).toHaveCount(0)
   expect(await session.app.evaluate(windowInfo)).toMatchObject({
     title: name,
@@ -252,6 +254,7 @@ test('projects open as tabs, each with its own preview, chat and dev server', as
   const startTab = added.activeTab
   expect(added.project).toBeNull()
   expect(added.tabs.map((tab) => tab.title)).toEqual([name, null])
+  expect(added.tabs.map((tab) => tab.kind)).toEqual(['project', 'new'])
   await expect(tabStrip(session).getByRole('tab')).toHaveText([name, 'New tab'])
   await expect(tabStrip(session).getByRole('tab', { selected: true })).toHaveText('New tab')
   expect(await session.app.evaluate(windowInfo)).toMatchObject({
@@ -451,7 +454,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const state = await moved.evaluate(() => window.gui.getState())
       return state.project ? state : null
     }, 'the moved tab in the new window')
-    expect(own.tabs).toEqual([{ id: second.activeTab, title: 'second-vite', status: 'idle' }])
+    expect(own.tabs).toEqual([
+      { id: second.activeTab, title: 'second-vite', kind: 'project', status: 'idle' },
+    ])
     expect(own.devServer.status).toBe('running')
     expect((await turnsIn(secondChat)).map((t) => t.status)).toEqual(['done'])
     const left = await session.state()

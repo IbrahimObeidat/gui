@@ -97,6 +97,7 @@ import {
   type SentImage,
   type SetupConsent,
   type StartCommandInput,
+  type TabKind,
   type TabStatus,
   type TerminalId,
   type UpdateOffer,
@@ -648,6 +649,8 @@ export class ProjectTab implements ChatPanelOwner {
   private phoneSent: { device: DeviceSession; url: string | null } | null = null
   disposed = false
   private opening: string | null = null
+  /** Whether the local path currently opening in `opening` is a project or a canvas. */
+  private openingKind: 'project' | 'canvas' | null = null
   /** Remote origin currently opening in this tab, kept separate from local `opening` paths. */
   private openingRemote: string | null = null
   /** Pending "after" capture and re-highlight of the element a finished turn edited. */
@@ -1031,6 +1034,14 @@ export class ProjectTab implements ChatPanelOwner {
     )
   }
 
+  /** What the tab holds: a project, a canvas, a remote preview, or the start screen (`new`). */
+  get kind(): TabKind {
+    if (this.state.board || this.openingKind === 'canvas') return 'canvas'
+    if (this.state.remote || this.openingRemote) return 'remote'
+    if (this.state.project || this.opening) return 'project'
+    return 'new'
+  }
+
   /** What the tab strip shows next to the name; a waiting permission card comes first. */
   get status(): TabStatus {
     if (this.resources.chat?.awaitingPermission) return 'attention'
@@ -1244,6 +1255,7 @@ export class ProjectTab implements ChatPanelOwner {
     if (this.disposed) return
     this.ensurePreviewPartition(PREVIEW_PARTITION)
     this.opening = root
+    this.openingKind = 'project'
     const resources = this.createProjectResources()
     this.resources = resources
     const generation = resources.generation
@@ -1298,7 +1310,10 @@ export class ProjectTab implements ChatPanelOwner {
       else void resources.dispose()
       throw error
     } finally {
-      if (this.resources === resources) this.opening = null
+      if (this.resources === resources) {
+        this.opening = null
+        this.openingKind = null
+      }
       // Failed or superseded openings share the same disposal path as normal close.
       if (!resources.historyFile) resources.dispose()
     }
@@ -1316,6 +1331,7 @@ export class ProjectTab implements ChatPanelOwner {
     if (this.disposed) return
     this.ensurePreviewPartition(PREVIEW_PARTITION)
     this.opening = root
+    this.openingKind = 'canvas'
     const resources = this.createProjectResources()
     this.resources = resources
     const generation = resources.generation
@@ -1353,7 +1369,10 @@ export class ProjectTab implements ChatPanelOwner {
       else void resources.dispose()
       throw error
     } finally {
-      if (this.resources === resources) this.opening = null
+      if (this.resources === resources) {
+        this.opening = null
+        this.openingKind = null
+      }
       if (!resources.historyFile) resources.dispose()
     }
   }
@@ -2613,6 +2632,7 @@ export class ProjectTab implements ChatPanelOwner {
     this.presence.clear()
     this.variations.clear()
     this.opening = null
+    this.openingKind = null
     this.openingRemote = null
     this.openedOutside = false
     this.feedbackCallback = null
