@@ -11,6 +11,19 @@ export interface Release {
 
 export const releases: Release[] = [
   {
+    version: '0.1.0-alpha.40',
+    date: '2026-12-16',
+    changes: [
+      'Export canvas frames as PNG at 1×, 2× or 3×, or as PDF.',
+      'Each tab, and each item on the start screen, shows an icon for what it is: a project, chat, canvas or remote preview.',
+      'If Gui closes while the agent is replying, the chat offers Resume, which asks the agent to finish its reply.',
+      'The preview no longer flashes when the agent takes a screenshot or films an animation, and the glow around it stays on between the agent’s steps.',
+      'Design mode picks the element under the pointer rather than its ::before or ::after, shows no spinning cursor while you select, and leaves the message box focused when the preview reloads. A pick’s numbered badge stays whole on the page and also marks the pick in the message box.',
+      '× on the versions bar closes it and changes nothing else. To remove the versions, undo the message that made them.',
+      'On Windows and Linux, Gui says “this computer” rather than “this Mac” and shows your keyboard’s keys. On Windows, Gui’s settings and chat history save even when another program briefly holds the file.',
+    ],
+  },
+  {
     version: '0.1.0-alpha.39',
     date: '2026-12-09',
     changes: [
