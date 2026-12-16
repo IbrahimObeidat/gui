@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  BETWEEN_STEPS_LABEL,
   PRESENCE_HOLD_MS,
   PRESENCE_LEAD_IN_MS,
   PreviewPresence,
 } from '../src/main/preview-presence'
 import type { PreviewAgentState } from '../src/shared/types'
+
+/** Gui's agent between steps: still using the preview, no action named. */
+const between = { label: BETWEEN_STEPS_LABEL, outside: false }
 
 /** Deterministic clock + timers for testing lead-in and cool-down hysteresis. */
 function setup(options: { leadInMs?: number; holdMs?: number } = {}) {
@@ -63,14 +67,14 @@ describe('PreviewPresence', () => {
     expect(events).toEqual([{ label: 'Clicking', outside: false }])
 
     end()
-    // Steady through cool-down.
+    // Steady through cool-down, between steps.
     advance(PRESENCE_HOLD_MS - 1)
-    expect(presence.current).toEqual({ label: 'Clicking', outside: false })
-    expect(events).toHaveLength(1)
+    expect(presence.current).toEqual(between)
+    expect(events).toHaveLength(2)
 
     advance(1)
     expect(presence.current).toBeNull()
-    expect(events).toEqual([{ label: 'Clicking', outside: false }, null])
+    expect(events).toEqual([{ label: 'Clicking', outside: false }, between, null])
   })
 
   test('fast silent call finishing before leadInMs never emits', () => {
@@ -100,10 +104,10 @@ describe('PreviewPresence', () => {
 
     end()
     advance(PRESENCE_HOLD_MS - 1)
-    expect(presence.current).toEqual({ label: 'Reading page', outside: false })
+    expect(presence.current).toEqual(between)
     advance(1)
     expect(presence.current).toBeNull()
-    expect(events).toEqual([{ label: 'Reading page', outside: false }, null])
+    expect(events).toEqual([{ label: 'Reading page', outside: false }, between, null])
   })
 
   test('back-to-back calls (including silent ones) merge into one steady session during cool-down', () => {
@@ -118,6 +122,7 @@ describe('PreviewPresence', () => {
     expect(presence.current).toEqual({ label: 'Inspecting', outside: false })
     expect(events).toEqual([
       { label: 'Clicking', outside: false },
+      between,
       { label: 'Inspecting', outside: false },
     ])
 
@@ -130,7 +135,9 @@ describe('PreviewPresence', () => {
     expect(presence.current).toBeNull()
     expect(events).toEqual([
       { label: 'Clicking', outside: false },
+      between,
       { label: 'Inspecting', outside: false },
+      between,
       null,
     ])
   })
@@ -160,6 +167,7 @@ describe('PreviewPresence', () => {
       { label: 'Inspecting', outside: false },
       { label: 'Waiting', outside: false },
       { label: 'Scrolling', outside: false },
+      between,
       null,
     ])
   })
@@ -200,6 +208,7 @@ describe('PreviewPresence', () => {
     expect(events).toEqual([
       { label: 'Clicking', outside: false },
       { label: 'Waiting', outside: false },
+      between,
       null,
     ])
   })
@@ -211,7 +220,7 @@ describe('PreviewPresence', () => {
     end()
     end()
     advance(PRESENCE_HOLD_MS)
-    expect(events).toEqual([{ label: 'Typing', outside: false }, null])
+    expect(events).toEqual([{ label: 'Typing', outside: false }, between, null])
 
     const end2 = presence.begin({ label: 'Scrolling' })
     presence.clear()
@@ -219,6 +228,7 @@ describe('PreviewPresence', () => {
     expect(presence.current).toBeNull()
     expect(events).toEqual([
       { label: 'Typing', outside: false },
+      between,
       null,
       { label: 'Scrolling', outside: false },
       null,
@@ -260,7 +270,7 @@ describe('PreviewPresence', () => {
     const end = presence.begin({ label: 'Clicking' })
     end()
     presence.setHold(null)
-    expect(presence.current).toEqual({ label: 'Clicking', outside: false })
+    expect(presence.current).toEqual(between)
     advance(PRESENCE_HOLD_MS)
     expect(presence.current).toBeNull()
 
@@ -274,10 +284,42 @@ describe('PreviewPresence', () => {
     expect(presence.current).toBeNull()
     expect(events).toEqual([
       { label: 'Clicking', outside: false },
+      between,
       null,
       { label: 'Checking Mobile', outside: false },
       null,
     ])
+  })
+
+  test("a next step within the hold continues the session, and the turn's end lets it go", () => {
+    const { presence, events, advance, pendingTimers } = setup()
+
+    const click = presence.begin({ label: 'Clicking' })
+    click()
+    // The agent thinks for most of the hold, then types: no gap in between.
+    advance(PRESENCE_HOLD_MS - 1)
+    const type = presence.begin({ label: 'Typing' })
+    expect(events).toEqual([
+      { label: 'Clicking', outside: false },
+      between,
+      { label: 'Typing', outside: false },
+    ])
+
+    // A step still running stays.
+    presence.rest()
+    expect(presence.current).toEqual({ label: 'Typing', outside: false })
+    type()
+    expect(presence.current).toEqual(between)
+
+    // The turn ends: nothing more is coming, so presence goes at once.
+    presence.rest()
+    expect(presence.current).toBeNull()
+    expect(pendingTimers()).toBe(0)
+
+    // A hold outlasts the turn's end: the website, or the agent's viewport, stays the agent's.
+    presence.setHold({ label: 'Using website', outside: false })
+    presence.rest()
+    expect(presence.current).toEqual({ label: 'Using website', outside: false })
   })
 
   test('setHold while a silent call is in lead-in reveals the active call immediately', () => {

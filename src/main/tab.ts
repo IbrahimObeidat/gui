@@ -2360,7 +2360,11 @@ export class ProjectTab implements ChatPanelOwner {
       }
       // The agent may have switched branches itself.
       void this.refreshBranch()
-      if (!this.presence.outsideActive) this.syncPresenceHold()
+      if (!this.presence.outsideActive) {
+        this.syncPresenceHold()
+        // No next step is coming from this turn.
+        this.presence.rest()
+      }
       this.lingerGuide()
       // The agent may have just set the project up; it's left alone while it works.
       if (this.appWatcher) void this.checkForApp()

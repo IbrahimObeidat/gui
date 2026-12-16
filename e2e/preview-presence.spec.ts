@@ -29,20 +29,22 @@ test('AI preview actions show steady chrome presence and viewport check attribut
   await expect(page.locator('h1')).toHaveText('Presence fixture')
   await installToolAgent(session)
 
-  // Clicking on full-bleed Desktop shows the steady pill and toolbar accent hairline.
+  // Clicking on full-bleed Desktop shows the steady pill and toolbar accent hairline, which
+  // stay while the agent thinks before its next step, naming no action.
   await ask(
     session,
     [{ name: 'preview_click', args: { selector: '#go' } }, { wait: 600 }],
     async () => {
       const pill = session.chrome.locator('[data-preview-agent]')
-      await expect(pill).toBeVisible()
       await expect(pill).toHaveText('Clicking')
+      await expect(session.chrome.locator('header[data-agent-active]')).toBeVisible()
+      await expect(pill).toHaveText('Using preview')
       await expect(session.chrome.locator('header[data-agent-active]')).toBeVisible()
     },
   )
 
-  // After the turn ends and cool-down finishes, presence clears cleanly.
-  await expect(session.chrome.locator('[data-preview-agent]')).toHaveCount(0, { timeout: 5000 })
+  // Once the turn ends no next step is coming, so presence clears without its hold.
+  await expect(session.chrome.locator('[data-preview-agent]')).toHaveCount(0, { timeout: 2000 })
 
   // A responsive check at 390 (Mobile) shows Checking in the device frame label, accent frame border,
   // and "The agent’s check" tooltip on the Viewport button even for a standard device preset.

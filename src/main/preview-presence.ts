@@ -5,10 +5,14 @@ import type { Timers } from './agent-viewport'
 export const PRESENCE_LEAD_IN_MS = 150
 
 /**
- * How long the preview keeps showing the agent's presence after a call finishes, so
- * back-to-back calls merge into one steady session instead of flashing between calls.
+ * How long the preview keeps showing the agent's presence after a call finishes: about as long
+ * as the agent thinks between steps, so a run of steps reads as one steady session instead of
+ * blinking off between calls. Its turn ending lets it go at once (`rest`).
  */
-export const PRESENCE_HOLD_MS = 800
+export const PRESENCE_HOLD_MS = 5000
+
+/** What the presence says between steps, while it waits for the next. */
+export const BETWEEN_STEPS_LABEL = 'Using preview'
 
 export interface PreviewActivityOptions {
   label: string
@@ -121,9 +125,21 @@ export class PreviewPresence {
         this.cancelHoldTimer()
         this.emit(this.hold)
       } else if (this.shown !== null) {
+        // The agent is thinking: no action to name until its next step.
+        this.emit({ label: BETWEEN_STEPS_LABEL, outside: this.shown.outside })
         this.startCoolDown()
       }
     }
+  }
+
+  /**
+   * The agent's turn ended, so no next step is coming: presence held for one goes now. Calls
+   * still running, and a hold, stay.
+   */
+  rest() {
+    if (this.holdTimer === null) return
+    this.cancelHoldTimer()
+    if (this.active.length === 0) this.emit(this.hold)
   }
 
   /**
