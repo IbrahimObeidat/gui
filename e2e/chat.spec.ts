@@ -77,7 +77,9 @@ test('a full reload of the preview leaves the keyboard in the message box', asyn
   test.skip(takesFocus, TAKES_FOCUS)
   const session = await launch({ fixture: 'vite' })
   await session.waitForPreview()
+  // Design mode stays on after the pick, as it does while you write about what you picked.
   await session.pickElement('button')
+  expect((await session.state()).preview.selecting).toBe(true)
   const keyboard = () =>
     session.app.evaluate(({ BrowserWindow, webContents }) => ({
       window: BrowserWindow.getAllWindows()[0]?.isFocused() ?? false,
@@ -109,5 +111,5 @@ test('a full reload of the preview leaves the keyboard in the message box', asyn
   await sleep(500)
   expect(await keyboard()).toEqual({ window: true, chat: true })
   await session.chat.keyboard.type('red')
-  await expect(box).toHaveText('Make it red')
+  await expect(box).toHaveText('1Button Make it red')
 })

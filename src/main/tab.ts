@@ -5937,17 +5937,26 @@ export class ProjectTab implements ChatPanelOwner {
     return true
   }
 
-  /** The chat or the chrome, when one of them has the keyboard. */
-  private keyboardOwner() {
+  /** Gui's own views that take the keyboard: the chat, the chrome and Design mode's overlay. */
+  private keyboardViews() {
     const views = [this.chatView.webContents, this.host.win.webContents]
-    return views.find((wc) => !wc.isDestroyed() && wc.isFocused()) ?? null
+    if (this.picker.view.getVisible()) views.push(this.picker.view.webContents)
+    return views.filter((wc) => !wc.isDestroyed())
   }
 
-  /** Gives the keyboard back to the view that had it before the page loaded; true when it did. */
+  /** The view of Gui's own that has the keyboard, if one has. */
+  private keyboardOwner() {
+    return this.keyboardViews().find((wc) => wc.isFocused()) ?? null
+  }
+
+  /**
+   * Gives the keyboard back to the view that had it before the page loaded, if the load took
+   * it: while a view of Gui's own has it (that one, or one the user went to since, such as
+   * Design mode's note), it stays there. True when it gave it back.
+   */
   private keepKeyboard() {
     const owner = this.keyboardBeforeLoad
-    if (!owner || owner.isDestroyed() || owner.isFocused() || this.state.preview.selecting)
-      return false
+    if (!owner || !this.keyboardViews().includes(owner) || this.keyboardOwner()) return false
     if (!this.host.isActive(this) || !this.host.win.isFocused()) return false
     owner.focus()
     return true
