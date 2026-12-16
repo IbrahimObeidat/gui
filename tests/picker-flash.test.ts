@@ -71,8 +71,6 @@ const FULL_BOUNDS: Rect = { x: 0, y: 80, width: 1000, height: 600 }
 const BAR = {
   labels: ['Original', '1 of 2 · Bold', '2 of 2 · Quiet'],
   index: 1,
-  confirm: null,
-  busy: false,
   error: null,
 }
 

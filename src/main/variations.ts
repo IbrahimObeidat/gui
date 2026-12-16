@@ -42,12 +42,10 @@ interface Shown {
   /** The original first, then the agent's, in its order */
   variants: Variant[]
   index: number
-  /** The turn that made the set, which discarding undoes */
+  /** The turn that made the set: undone in the chat, it takes the set with it */
   turnId: string
   chat: ChatController
   generation: number
-  confirm: number | null
-  busy: boolean
   error: string | null
 }
 
@@ -96,12 +94,10 @@ export class Variations {
       variants: all,
       index,
       // Shown again later on (fixed, or flipped to check it): it's still the first turn's set,
-      // and discarding it undoes from there.
+      // and undoing that turn in the chat takes it away.
       turnId: same?.turnId ?? turnId,
       chat,
       generation,
-      confirm: null,
-      busy: false,
       error: null,
     }
     // The bar comes up once the page shows the version it names, never before: a bar over a
@@ -125,17 +121,16 @@ export class Variations {
     this.shown = shown
     this.render()
     await this.reveal(set, variant.id)
-    return `The preview shows ${this.label(shown, index)}, scrolled into view, with Gui's bar in a corner of the preview. The user flips through the versions there, then keeps one (Use this, which sends you a message) or discards them all (which undoes this message).`
+    return `The preview shows ${this.label(shown, index)}, scrolled into view, with Gui's bar in a corner of the preview. The user flips through the versions there, then keeps one (Use this, which sends you a message) or closes the bar, which changes nothing: the versions and the switch stay in the code.`
   }
 
   /** What the user did in the bar. */
   async act(action: VariationAction) {
     const shown = this.current()
-    if (!shown || shown.busy) return
+    if (!shown) return
     if (action === 'previous' || action === 'next') {
       const count = shown.variants.length
       shown.index = (shown.index + (action === 'next' ? 1 : -1) + count) % count
-      shown.confirm = null
       shown.error = null
       this.render()
       const variant = shown.variants[shown.index].id
@@ -146,40 +141,10 @@ export class Variations {
       if (this.shown !== shown) return
       if (sent) this.clear()
       else this.fail(shown, "Couldn't send that to the agent.")
-    } else if (action === 'cancel') {
-      shown.confirm = null
-      this.render()
     } else {
-      // Later messages are undone with it: asked first, the way Undo to here asks.
-      const later = laterChanges(shown.chat.snapshot().turns, shown.turnId)
-      if (action === 'discard' && later > 0) {
-        shown.confirm = later
-        shown.error = null
-        return this.render()
-      }
-      await this.discard(shown)
-    }
-  }
-
-  /**
-   * Undoes the turn that made the set (and any later ones), with the chat's own Undo: it asks
-   * before overwriting edits made outside Gui, and leaves the files alone when it can't. Once
-   * that turn is marked undone, `onTurn` takes the bar away.
-   */
-  private async discard(shown: Shown) {
-    shown.busy = true
-    shown.confirm = null
-    shown.error = null
-    this.render()
-    try {
-      await shown.chat.restoreTurn(shown.turnId)
-    } catch (error) {
-      if (this.shown === shown) shown.error = error instanceof Error ? error.message : String(error)
-    } finally {
-      if (this.shown === shown) {
-        shown.busy = false
-        this.render()
-      }
+      // Closed, and nothing else changes: the page keeps showing the version it shows and the
+      // code keeps the set. Undoing the message in the chat still takes the versions back out.
+      this.clear()
     }
   }
 
@@ -221,12 +186,10 @@ export class Variations {
   private render() {
     const shown = this.shown
     if (!shown) return this.deps.setBar(null)
-    const { index, confirm, busy, error } = shown
+    const { index, error } = shown
     this.deps.setBar({
       labels: shown.variants.map((_variant, i) => this.label(shown, i)),
       index,
-      confirm,
-      busy,
       error,
     })
   }
@@ -299,15 +262,6 @@ export class Variations {
     }
     return showing
   }
-}
-
-/** Later messages that changed files, which undoing `turnId` undoes too (as Undo to here counts). */
-function laterChanges(turns: Turn[], turnId: string) {
-  const at = turns.findIndex((turn) => turn.id === turnId)
-  if (at < 0) return 0
-  return turns
-    .slice(at + 1)
-    .filter((turn) => !turn.reverted && (!!turn.changes?.length || !!turn.changesUnknown)).length
 }
 
 /** What Use this asks the agent. */

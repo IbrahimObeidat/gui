@@ -201,30 +201,47 @@ test('the bar flips versions in the page, keeps the choice across a reload, and 
   await expect(overlay.locator('[data-variations]')).toHaveCount(0)
 })
 
-test('discarding the versions undoes the message that wrote them, asking first about later ones', async ({
+test('Esc or × closes the bar and changes nothing; undoing the message in the chat takes the versions out', async ({
   launch,
 }) => {
   const session = await launch({ fixture: 'vite' })
   const { page, overlay } = await showVariations(session)
-  // A later message that changed files too, which discarding undoes with it.
+  const bar = overlay.locator('[data-variations]')
+  // The user moved on: a later message changed files too.
   await ask(session, [{ css: 'h1 { color: rgb(255, 0, 0); }' }])
-  expect(gitStatus(session.fixture.root)).not.toBe('')
+  const changed = gitStatus(session.fixture.root)
+  expect(changed).not.toBe('')
 
-  // Esc asks first; Esc again keeps them.
+  // Esc closes the bar, and that's all: the page, the files and the messages stay as they are.
   await overlay.keyboard.press('Escape')
-  const question = overlay.getByRole('status')
-  await expect(question).toHaveText('Undo this and 1 later message? You can redo.')
-  await overlay.keyboard.press('Escape')
-  await expect(label(overlay)).toHaveText('1 of 3 · Bold')
+  await expect(bar).toHaveCount(0)
+  await expect(hero(page)).toHaveAttribute('data-gui-variant', 'bold')
+  expect(gitStatus(session.fixture.root)).toBe(changed)
 
-  await overlay.getByRole('button', { name: 'Discard versions' }).click()
-  await expect(question).toBeVisible()
-  await overlay.getByRole('button', { name: 'Undo' }).click()
-  await waitFor(() => gitStatus(session.fixture.root) === '', 'the files to be restored')
-  await expect(overlay.locator('[data-variations]')).toHaveCount(0)
-  await expect(hero(page)).toHaveCount(0)
+  const showAgain = async (show: string) => {
+    const [shown] = await ask(session, [
+      { name: 'preview_variations', args: { set: 'hero', variants: VARIANTS, show } },
+    ])
+    expect(shown.isError, JSON.stringify(shown)).not.toBe(true)
+    await expect(bar).toHaveCount(1)
+  }
+
+  // × too: the page keeps the version it shows.
+  await showAgain('quiet')
+  await expect(label(overlay)).toHaveText('2 of 3 · Quiet')
+  await overlay.getByRole('button', { name: 'Close versions' }).click()
+  await expect(bar).toHaveCount(0)
+  await expect(hero(page)).toHaveAttribute('data-gui-variant', 'quiet')
+  expect(gitStatus(session.fixture.root)).toBe(changed)
   const { turns } = await session.chatSnapshot()
-  expect(turns.map((turn) => turn.reverted)).toEqual([true, true])
+  expect(turns.some((turn) => turn.reverted)).toBe(false)
+
+  // Undoing the message that wrote the versions, in the chat, takes them out and the bar too.
+  await showAgain('split')
+  await session.chat.evaluate((id) => window.gui.restoreTurn(id), turns[0].id)
+  await waitFor(() => gitStatus(session.fixture.root) === '', 'the files to be restored')
+  await expect(bar).toHaveCount(0)
+  await expect(hero(page)).toHaveCount(0)
 })
 
 test("the bar floats at the preview's bottom-left, and flipping scrolls the element into view", async ({

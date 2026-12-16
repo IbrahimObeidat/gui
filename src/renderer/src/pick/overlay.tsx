@@ -16,7 +16,7 @@ import type {
 } from '../../../shared/types'
 import { gui } from '../lib/api'
 import { cn } from '../lib/cn'
-import { ChevronLeft, ChevronRight, Trash2, Undo2, X } from '../lib/icons'
+import { ChevronLeft, ChevronRight, Trash2, X } from '../lib/icons'
 import { trackDrag } from '../lib/pointer-drag'
 import { Button, Counter, IconButton, Kbd, Keys } from '../lib/ui'
 import {
@@ -765,13 +765,11 @@ function useClickRing(clicks: number) {
  * The versions the agent wrote of an element (preview_variations), in a corner of the preview
  * that the user can drag or throw it to: ‹ › flip them, as do ← and → here or in the preview,
  * and the page shows each at once, never animated. Use this asks the agent to keep the one
- * showing; × or Esc discards them all, undoing the message that made them (asking first when
- * later messages would go too). Main places it and fits the overlay to it, so it reports its
- * size.
+ * showing; × or Esc closes the bar and changes nothing else (undoing the message in the chat
+ * takes the versions out). Main places it and fits the overlay to it, so it reports its size.
  */
 function Variations({ bar }: { bar: VariationsBar }) {
   const ref = useRef<HTMLDivElement>(null)
-  const asking = bar.confirm !== null
   useLayoutEffect(() => {
     const element = ref.current
     if (!element) return
@@ -792,13 +790,12 @@ function Variations({ bar }: { bar: VariationsBar }) {
         gui.variations(event.key === 'ArrowLeft' ? 'previous' : 'next')
       } else if (event.key === 'Escape') {
         event.preventDefault()
-        gui.variations(asking ? 'cancel' : 'discard')
+        gui.variations('close')
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [asking])
-  const later = bar.confirm === 1 ? '1 later message' : `${bar.confirm} later messages`
+  }, [])
   return (
     <div
       ref={ref}
@@ -819,72 +816,46 @@ function Variations({ bar }: { bar: VariationsBar }) {
       className="absolute flex w-max cursor-grab touch-none select-none flex-col rounded-lg border border-line bg-overlay p-1 text-small text-fg shadow-popover active:cursor-grabbing [&_button]:cursor-default"
       style={{ left: bar.at.x, top: bar.at.y, maxWidth: bar.room }}
     >
-      {asking ? (
-        <div className="flex items-center gap-1">
-          <p role="status" className="px-2 text-muted">
-            Undo this and {later}? You can redo.
-          </p>
-          <Button variant="ghost" className="shrink-0" onClick={() => gui.variations('cancel')}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            icon={Undo2}
-            className="shrink-0"
-            onClick={() => gui.variations('confirm')}
-          >
-            Undo
-          </Button>
-        </div>
-      ) : (
-        <div className="flex items-center gap-1">
-          <IconButton
-            icon={ChevronLeft}
-            label="Previous version"
-            title="Previous version (←)"
-            aria-disabled={bar.busy}
-            onClick={() => gui.variations('previous')}
-          />
-          <IconButton
-            icon={ChevronRight}
-            label="Next version"
-            title="Next version (→)"
-            aria-disabled={bar.busy}
-            onClick={() => gui.variations('next')}
-          />
-          {/* Every label in one cell, so the bar is as wide as the longest and never jumps. */}
-          <span aria-live="polite" className="grid min-w-0 px-1.5 tabular-nums">
-            {bar.labels.map((label, i) => (
-              <span
-                // biome-ignore lint/suspicious/noArrayIndexKey: the versions don't change order
-                key={i}
-                aria-hidden={i !== bar.index}
-                data-variation-label={i === bar.index ? '' : undefined}
-                className={cn(
-                  'col-start-1 row-start-1 max-w-56 truncate',
-                  i !== bar.index && 'invisible',
-                )}
-              >
-                {label}
-              </span>
-            ))}
-          </span>
-          <Button
-            variant="primary"
-            className="shrink-0"
-            aria-disabled={bar.busy}
-            onClick={() => gui.variations('use')}
-          >
-            Use this
-          </Button>
-          <IconButton
-            icon={X}
-            label="Discard versions"
-            loading={bar.busy}
-            onClick={() => gui.variations('discard')}
-          />
-        </div>
-      )}
+      <div className="flex items-center gap-1">
+        <IconButton
+          icon={ChevronLeft}
+          label="Previous version"
+          title="Previous version (←)"
+          onClick={() => gui.variations('previous')}
+        />
+        <IconButton
+          icon={ChevronRight}
+          label="Next version"
+          title="Next version (→)"
+          onClick={() => gui.variations('next')}
+        />
+        {/* Every label in one cell, so the bar is as wide as the longest and never jumps. */}
+        <span aria-live="polite" className="grid min-w-0 px-1.5 tabular-nums">
+          {bar.labels.map((label, i) => (
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: the versions don't change order
+              key={i}
+              aria-hidden={i !== bar.index}
+              data-variation-label={i === bar.index ? '' : undefined}
+              className={cn(
+                'col-start-1 row-start-1 max-w-56 truncate',
+                i !== bar.index && 'invisible',
+              )}
+            >
+              {label}
+            </span>
+          ))}
+        </span>
+        <Button variant="primary" className="shrink-0" onClick={() => gui.variations('use')}>
+          Use this
+        </Button>
+        <IconButton
+          icon={X}
+          label="Close versions"
+          title="Close (Esc)"
+          onClick={() => gui.variations('close')}
+        />
+      </div>
       {bar.error && (
         <p role="alert" className="max-w-72 px-2 pt-1 pb-1.5 text-pretty text-danger">
           {bar.error}

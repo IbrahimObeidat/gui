@@ -1028,23 +1028,12 @@ export interface VariationsBar {
   labels: string[]
   /** The one showing */
   index: number
-  /** Asking before Discard undoes later messages too: how many */
-  confirm: number | null
-  /** Discarding */
-  busy: boolean
   /** Why the last action didn't happen */
   error: string | null
 }
 
 /** What the user did in the variations bar. */
-export const VARIATION_ACTIONS = [
-  'previous',
-  'next',
-  'use',
-  'discard',
-  'confirm',
-  'cancel',
-] as const
+export const VARIATION_ACTIONS = ['previous', 'next', 'use', 'close'] as const
 export type VariationAction = (typeof VARIATION_ACTIONS)[number]
 
 /** One step of the agent's walkthrough, as the overlay draws it (its coordinates). */

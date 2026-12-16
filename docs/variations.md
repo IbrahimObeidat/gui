@@ -44,21 +44,21 @@ const variant = useSyncExternalStore(subscribe, () => localStorage.getItem(key) 
 
 Gui flips the page to `show`, waits up to 3 s for the element to say it's showing it, and only then shows the bar (it never names a version the page isn't showing) and scrolls it into view (the tool returns once the scroll ends, so a screenshot after it sees the page at rest). The result says which version is up, or why not: nothing matches `[data-gui-variation="<set>"]`, or it shows another version. The agent calls it again with each `show` and takes a `preview_screenshot` to check every version renders. Its description says to keep a set in as few files as possible, so it's easy to remove.
 
-The set belongs to the project opening and to the message (turn) that first showed it. Calling the tool again with the same set id, even in a later message, keeps that first message.
+The set belongs to the project opening and to the message (turn) that first showed it. Calling the tool again with the same set id, even in a later message, keeps that first message; once the bar was closed, the set shown again is the later message's.
 
-## Use this and discard
+## Use this and close
 
 - **Use this** sends a message, as the canvas's starter prompts do: keep that version as the real code, and remove the other versions and the switch. It's a normal message, with before and after and Undo. The bar goes; the page keeps showing the chosen version while the agent works.
-- **× or Esc** (with the bar focused) discards the set: it undoes the message that made it, with the chat's own Undo (`ChatController.restoreTurn`). When later messages changed files too, the bar asks first, as Undo to here does: "Undo this and 2 later messages? You can redo." Once that message is marked undone the bar goes and Gui forgets the stored choice. Redo in the chat brings the code back, but not the bar.
+- **× or Esc** (with the bar focused) closes the bar, and nothing else changes: the page keeps showing the version it shows, and the versions and the switch stay in the code. The agent can show the set again in a later message.
+- **Undo** on the message that made the set, in the chat, takes the versions out of the code, and the bar with them if it's still up. Gui forgets the stored choice. Redo in the chat brings the code back, but not the bar.
 
-The set also goes when its message is undone from the chat, on a new chat, and when the project closes or another opens.
+The set also goes on a new chat, and when the project closes or another opens.
 
 ## When things go wrong
 
-- **One broken version breaks the build.** The versions share a build, so the dev server's error shows for all of them, above the composer and in `preview_console`. The tool's check times out and says the page isn't showing the version; the agent fixes it and calls again. Discard still undoes everything.
+- **One broken version breaks the build.** The versions share a build, so the dev server's error shows for all of them, above the composer and in `preview_console`. The tool's check times out and says the page isn't showing the version; the agent fixes it and calls again. Undoing the message in the chat still takes everything back.
 - **The agent ignores the contract.** If nothing carries the set's attribute, or the page doesn't switch to the version asked for, no bar shows and the tool tells the agent what to fix; the user sees the page as it is, with the message's Undo.
 - **The element disappears** (another page, a version that renders nothing). The bar stays in its corner; a flip finds nothing to scroll to and leaves the page where it is.
-- **You edit files mid-set.** Discard uses Undo's checks: when a file it would restore changed outside Gui, it asks before overwriting it ("Overwrite changes made outside Gui?"); Cancel leaves the code alone. If Gui's saved versions are missing, or the agent is still working, the bar says so and nothing changes.
 - **You switch tabs.** The bar is the tab's, like its preview: it goes with the tab and comes back with it. The agent's work in a background tab carries on.
 
 ## Next steps
