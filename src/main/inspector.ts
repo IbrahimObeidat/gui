@@ -258,6 +258,13 @@ const CONTAINER = `function (x, y, width, height) {
 }`
 
 /**
+ * The element generated content belongs to: a CSSPseudoElement (`::before`, `::after`,
+ * `::marker`) names it, and `::first-letter` comes as a plain Element whose parent it is.
+ * Untrusted, like CONTAINER.
+ */
+const ORIGINATING_ELEMENT = 'function () { return this.element ?? this.parentElement ?? null }'
+
+/**
  * Background layers from the element up to documentElement for WCAG contrast calculation.
  * Untrusted page data: parsed and validated in main before computing contrast.
  */
@@ -601,35 +608,11 @@ export class Inspector extends EventEmitter<InspectorEvents> {
   }
 
   /** backendNodeId of the element's parent element (null for documentElement or detached). */
-  async parentOf(backendNodeId: number): Promise<number | null> {
-    let objectId: string | undefined
-    let parentId: string | undefined
-    try {
-      const { object } = await this.cmd<{ object: { objectId: string } }>('DOM.resolveNode', {
-        backendNodeId,
-      })
-      objectId = object.objectId
-      const { result } = await this.cmd<{ result: { objectId?: string; subtype?: string } }>(
-        'Runtime.callFunctionOn',
-        {
-          objectId,
-          functionDeclaration:
-            'function () { const p = this.parentElement; return p && p !== document.documentElement ? p : null }',
-        },
-      )
-      parentId = result.subtype === 'node' ? result.objectId : undefined
-      if (!parentId) return null
-      const { node } = await this.cmd<{ node: { backendNodeId: number } }>('DOM.describeNode', {
-        objectId: parentId,
-      })
-      return node.backendNodeId
-    } catch {
-      return null
-    } finally {
-      for (const id of [objectId, parentId]) {
-        if (id) void this.cmd('Runtime.releaseObject', { objectId: id }).catch(() => undefined)
-      }
-    }
+  parentOf(backendNodeId: number): Promise<number | null> {
+    return this.nodeFrom(
+      backendNodeId,
+      'function () { const p = this.parentElement; return p && p !== document.documentElement ? p : null }',
+    )
   }
 
   /**
@@ -685,7 +668,7 @@ export class Inspector extends EventEmitter<InspectorEvents> {
           ignorePointerEventsNone: true,
         },
       )
-      return backendNodeId ?? null
+      return backendNodeId === undefined ? null : await this.originatingElement(backendNodeId)
     } catch {
       return null
     }
@@ -748,34 +731,7 @@ export class Inspector extends EventEmitter<InspectorEvents> {
   async containerOf(rect: Rect): Promise<number | null> {
     const center = await this.nodeAt({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 })
     if (center === null) return null
-    let objectId: string | undefined
-    let found: string | undefined
-    try {
-      const { object } = await this.cmd<{ object: { objectId: string } }>('DOM.resolveNode', {
-        backendNodeId: center,
-      })
-      objectId = object.objectId
-      const { result } = await this.cmd<{ result: { objectId?: string; subtype?: string } }>(
-        'Runtime.callFunctionOn',
-        {
-          objectId,
-          functionDeclaration: CONTAINER,
-          arguments: [rect.x, rect.y, rect.width, rect.height].map((value) => ({ value })),
-        },
-      )
-      found = result.subtype === 'node' ? result.objectId : undefined
-      if (!found) return null
-      const { node } = await this.cmd<{ node: { backendNodeId: number } }>('DOM.describeNode', {
-        objectId: found,
-      })
-      return node.backendNodeId
-    } catch {
-      return null
-    } finally {
-      for (const id of [objectId, found]) {
-        if (id) void this.cmd('Runtime.releaseObject', { objectId: id }).catch(() => undefined)
-      }
-    }
+    return this.nodeFrom(center, CONTAINER, [rect.x, rect.y, rect.width, rect.height])
   }
 
   /**
@@ -1013,6 +969,56 @@ export class Inspector extends EventEmitter<InspectorEvents> {
     } finally {
       void this.cmd('Runtime.releaseObject', { objectId: object.objectId }).catch(() => undefined)
     }
+  }
+
+  /**
+   * backendNodeId of the node page JavaScript returns when called on the node with `args`;
+   * null when it returns none. Untrusted: it only chooses which node main then describes over
+   * the protocol.
+   */
+  private async nodeFrom(
+    backendNodeId: number,
+    functionDeclaration: string,
+    args: unknown[] = [],
+  ): Promise<number | null> {
+    let objectId: string | undefined
+    let found: string | undefined
+    try {
+      const { object } = await this.cmd<{ object: { objectId: string } }>('DOM.resolveNode', {
+        backendNodeId,
+      })
+      objectId = object.objectId
+      const { result } = await this.cmd<{ result: { objectId?: string; subtype?: string } }>(
+        'Runtime.callFunctionOn',
+        { objectId, functionDeclaration, arguments: args.map((value) => ({ value })) },
+      )
+      found = result.subtype === 'node' ? result.objectId : undefined
+      if (!found) return null
+      const { node } = await this.cmd<{ node: { backendNodeId: number } }>('DOM.describeNode', {
+        objectId: found,
+      })
+      return node.backendNodeId
+    } catch {
+      return null
+    } finally {
+      for (const id of [objectId, found]) {
+        if (id) void this.cmd('Runtime.releaseObject', { objectId: id }).catch(() => undefined)
+      }
+    }
+  }
+
+  /**
+   * The hit test reports generated content (`::before`, `::after`, `::marker`,
+   * `::first-letter`) as a node of its own, with no HTML, component or source to pick. A click
+   * there reaches the element it belongs to, so that's the element; the node itself if the page
+   * won't say which.
+   */
+  private async originatingElement(backendNodeId: number): Promise<number> {
+    const { node } = await this.cmd<{ node: { pseudoType?: string } }>('DOM.describeNode', {
+      backendNodeId,
+    })
+    if (!node.pseudoType) return backendNodeId
+    return (await this.nodeFrom(backendNodeId, ORIGINATING_ELEMENT)) ?? backendNodeId
   }
 
   private async ready() {
