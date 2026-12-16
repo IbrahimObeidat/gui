@@ -16,6 +16,8 @@ import {
   type MotionPlan,
   motionSummary,
   motionTimeline,
+  partFrame,
+  partOnScreen,
   type SheetLayout,
   sheetLayout,
 } from './preview-motion-format'
@@ -67,6 +69,8 @@ interface Frame {
   /** Wall-clock ms from the start of filming */
   at: number
   image: NativeImage | null
+  /** Blank where the page had scrolled what's filmed out of view */
+  cut?: boolean
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -155,8 +159,8 @@ async function cropArea(inspector: Inspector, selector: string): Promise<PageRec
 
 /**
  * Frames on schedule from `start`. While the page is on screen (`shown`) each is copied from
- * the frame the user sees; otherwise Chromium draws each for the capture, which in sight would
- * flash the preview frame by frame (page-capture.ts).
+ * the frame the user sees, blank where what's filmed is out of view; otherwise Chromium draws
+ * each for the capture, which in sight would flash the preview frame by frame (page-capture.ts).
  */
 async function capture(
   deps: Pick<MotionDeps, 'wc' | 'inspector' | 'viewScale'>,
@@ -177,14 +181,13 @@ async function capture(
       // The viewport's area moves as the page scrolls; an element's stays put in the page.
       const visible = await visibleArea(deps.inspector)
       const area = crop ?? visible
-      const copied =
-        shown && onScreen(deps.wc) ? await midway(() => copyFrame(deps, area, visible)) : null
-      if (copied?.value) {
-        at = copied.drawnAt - start
-        // At once: a frame at the screen's resolution is many times a cell's size.
-        const { cellWidth: width, cellHeight: height } = layout
-        frames.push({ at, image: copied.value.resize({ width, height, quality: 'good' }) })
-        continue
+      if (shown && onScreen(deps.wc)) {
+        const copied = await midway(() => copyFrame(deps, area, visible, layout))
+        if (copied.value) {
+          at = copied.drawnAt - start
+          frames.push({ at, ...copied.value })
+          continue
+        }
       }
       const drawn = await midway(() => drawFrame(deps.inspector, area, layout, dpr))
       at = drawn.drawnAt - start
@@ -209,14 +212,43 @@ async function midway<T>(read: () => Promise<T>) {
   return { value, drawnAt: (sent + now()) / 2 }
 }
 
-/** `area` of the frame on screen, at the screen's resolution; null when it isn't all in sight. */
+/**
+ * `area` of the frame on screen, at the cell's size; null when the copy fails. What the page has
+ * scrolled out of view (a crop, as the page scrolls) is left blank rather than drawn: Chromium
+ * would draw it in the preview the user watches.
+ */
 async function copyFrame(
   deps: Pick<MotionDeps, 'wc' | 'viewScale'>,
   area: PageRect,
   visible: PageRect,
-) {
+  layout: SheetLayout,
+): Promise<Pick<Frame, 'image' | 'cut'> | null> {
+  // Mid-reload the page can have no size for a moment: nothing to copy, and nothing cut.
+  if (visible.width < 1 || visible.height < 1) return null
+  const { cellWidth: width, cellHeight: height } = layout
   const scroll = pagePoint(visible.x, visible.y)
-  return copyShown(deps.wc, viewportRectFromPage(area, scroll), visible, deps.viewScale())
+  const copy = (rect: PageRect) =>
+    copyShown(deps.wc, viewportRectFromPage(rect, scroll), visible, deps.viewScale())
+  const part = partOnScreen(area, visible, { width, height })
+  if (part && !part.cut) {
+    const copied = await copy(area)
+    // At once: a frame at the screen's resolution is many times a cell's size.
+    return copied && { image: copied.resize({ width, height, quality: 'good' }) }
+  }
+  let piece: Parameters<typeof partFrame>[2] = null
+  if (part) {
+    const copied = await copy(part.page)
+    if (!copied) return null
+    const { into } = part
+    const sized = copied.resize({ width: into.width, height: into.height, quality: 'good' })
+    const size = sized.getSize()
+    const pixels = sized.toBitmap()
+    if (pixels.length !== size.width * size.height * 4) return null
+    piece = { bitmap: { ...size, pixels }, x: into.x, y: into.y }
+  }
+  const frame = partFrame(width, height, piece)
+  const image = nativeImage.createFromBitmap(Buffer.from(frame.pixels), { width, height })
+  return { image, cut: true }
 }
 
 /** `area` drawn by Chromium for the capture, about the cell's size: a JPEG, in base64. */
@@ -367,6 +399,7 @@ async function film(deps: MotionDeps, plan: MotionPlan): Promise<FilmedMotion> {
     const timed = frames.map((frame, index) => ({
       at: frame.at / plan.slowMotion,
       captured: bitmaps[index] !== null,
+      cut: frame.cut,
     }))
     return {
       image,

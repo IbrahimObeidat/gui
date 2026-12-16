@@ -6,12 +6,15 @@ import {
   MAX_MOTION_FRAMES,
   motionSummary,
   motionTimeline,
+  partFrame,
+  partOnScreen,
   planMotion,
   SHEET_MAX,
   sheetLayout,
   textWidth,
 } from '../src/main/preview-motion-format'
 import type { TraceEntry } from '../src/main/recording-trace'
+import { pageRect } from '../src/shared/coords'
 
 describe('planMotion', () => {
   test('fills in defaults', () => {
@@ -219,6 +222,46 @@ describe('motionTimeline', () => {
   })
 })
 
+describe('a cropped area the page scrolls out of view', () => {
+  const frame = { width: 200, height: 100 }
+
+  test('in full view, all of it fills the frame and nothing is cut', () => {
+    expect(partOnScreen(pageRect(10, 10, 100, 50), pageRect(0, 0, 800, 600), frame)).toEqual({
+      page: pageRect(10, 10, 100, 50),
+      into: { x: 0, y: 0, width: 200, height: 100 },
+      cut: false,
+    })
+  })
+
+  test('half scrolled away at the top, its lower half fills the lower half of the frame', () => {
+    expect(partOnScreen(pageRect(10, 100, 100, 50), pageRect(0, 125, 800, 600), frame)).toEqual({
+      page: pageRect(10, 125, 100, 25),
+      into: { x: 0, y: 50, width: 200, height: 50 },
+      cut: true,
+    })
+  })
+
+  test('within a pixel of the edge, it is all there', () => {
+    const part = partOnScreen(pageRect(0, 0.5, 100, 50), pageRect(0, 1, 800, 600), frame)
+    expect(part?.cut).toBe(false)
+  })
+
+  test('scrolled all the way out, there is nothing on screen', () => {
+    expect(partOnScreen(pageRect(10, 100, 100, 50), pageRect(0, 400, 800, 600), frame)).toBeNull()
+  })
+
+  test('its frame is blank where it was off screen', () => {
+    const bitmap = { width: 4, height: 2, pixels: new Uint8Array(4 * 2 * 4).fill(200) }
+    const made = partFrame(4, 4, { bitmap, x: 0, y: 2 })
+    const gray = (x: number, y: number) => made.pixels[(y * made.width + x) * 4]
+    expect([gray(1, 0), gray(1, 1), gray(1, 2), gray(1, 3)]).toEqual([48, 48, 200, 200])
+    const blank = partFrame(2, 2, null)
+    expect([...blank.pixels]).toEqual([
+      48, 48, 48, 255, 48, 48, 48, 255, 48, 48, 48, 255, 48, 48, 48, 255,
+    ])
+  })
+})
+
 describe('motionSummary', () => {
   const frames = (gaps: number[]) => {
     const out = [{ at: 0, captured: true }]
@@ -241,6 +284,16 @@ describe('motionSummary', () => {
     expect(text).toContain('filming took 1200 ms')
     expect(text).toContain('prefers-reduced-motion: reduce was emulated')
     expect(text).toContain('back to normal speed')
+  })
+
+  test('says when what it filmed had scrolled out of view', () => {
+    const plan = planMotion({ play: 'scroll', crop: '#card', durationMs: 300, frames: 4 })
+    const timed = frames([100, 100, 100]).map((frame, index) => ({ ...frame, cut: index >= 2 }))
+    const text = motionSummary(plan, timed, { width: 1, height: 1 })
+    expect(text).toContain(
+      'In 2 frames some or all of the filmed area had scrolled out of view, and is blank there.',
+    )
+    expect(text).not.toContain("couldn't be captured")
   })
 
   test('owns up to frames further apart than asked, and blank ones', () => {

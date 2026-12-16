@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { type PageRect, pageRect } from '../shared/coords'
 import { PREVIEW_KEYS, type PreviewKey } from './preview-interactions'
 import { formatTimeline, type TraceEntry } from './recording-trace'
 
@@ -168,6 +169,8 @@ export interface SheetLayout {
 const GAP = 8
 const LABEL_HEIGHT = 22
 const GLYPH_SCALE = 2
+/** A frame's gray where nothing of the page was captured */
+const BLANK = 48
 
 /**
  * Where `count` frames of `frame` size (px) go on one sheet within `max`: the grid that draws
@@ -300,11 +303,60 @@ export function composeSheet(
     fill(sheet, cell.x - 1, cell.y - 1, width + 2, height + 2, 80)
     const frame = frames[index]
     if (frame) blit(sheet, frame, cell.x, cell.y)
-    else fill(sheet, cell.x, cell.y, width, height, 48)
+    else fill(sheet, cell.x, cell.y, width, height, BLANK)
     const label = labels[index] ?? ''
     drawText(sheet, label, cell.x, cell.y - LABEL_HEIGHT + Math.floor((LABEL_HEIGHT - 14) / 2) - 1)
   }
   return sheet
+}
+
+/**
+ * The part of `area` on screen (`visible`, both in page px), and where it goes in a frame of
+ * `frame` px that shows all of `area` (`into`, in the frame's px). `cut` when more than a pixel
+ * of `area` is off screen, as when the page scrolls a cropped element away while it's filmed.
+ * Null when none of it is on screen.
+ */
+export function partOnScreen(
+  area: PageRect,
+  visible: PageRect,
+  frame: { width: number; height: number },
+) {
+  const left = Math.max(area.x, visible.x)
+  const top = Math.max(area.y, visible.y)
+  const right = Math.min(area.x + area.width, visible.x + visible.width)
+  const bottom = Math.min(area.y + area.height, visible.y + visible.height)
+  if (right - left < 1 || bottom - top < 1) return null
+  const cut =
+    left - area.x > 1 ||
+    top - area.y > 1 ||
+    area.x + area.width - right > 1 ||
+    area.y + area.height - bottom > 1
+  // The frame's px per page px, across and down.
+  const across = frame.width / area.width
+  const down = frame.height / area.height
+  const x = Math.round((left - area.x) * across)
+  const y = Math.round((top - area.y) * down)
+  const width = Math.min(frame.width - x, Math.round((right - left) * across))
+  const height = Math.min(frame.height - y, Math.round((bottom - top) * down))
+  if (width < 1 || height < 1) return null
+  const page = pageRect(left, top, right - left, bottom - top)
+  return { page, into: { x, y, width, height }, cut }
+}
+
+/**
+ * A frame of `width` × `height` px, blank as one that couldn't be captured, with `part` on it
+ * at x, y: what was on screen of an area the page had scrolled partly away. With no part (none
+ * of it on screen), all blank.
+ */
+export function partFrame(
+  width: number,
+  height: number,
+  part: { bitmap: Bitmap; x: number; y: number } | null,
+): Bitmap {
+  const frame: Bitmap = { width, height, pixels: new Uint8Array(width * height * 4) }
+  fill(frame, 0, 0, width, height, BLANK)
+  if (part) blit(frame, part.bitmap, part.x, part.y)
+  return frame
 }
 
 /** "#3 250 ms": the frame's number and its time in the animations' own time. */
@@ -410,7 +462,7 @@ function played(plan: MotionPlan, restarted: number) {
 /** Gui's account of the filming, for the result's text. */
 export function motionSummary(
   plan: MotionPlan,
-  frames: { at: number; captured: boolean }[],
+  frames: { at: number; captured: boolean; cut?: boolean }[],
   image: { width: number; height: number },
   restarted = 0,
 ) {
@@ -426,6 +478,11 @@ export function motionSummary(
     lines.push('The page is back to normal speed and its usual motion preference.')
   const missed = frames.filter((frame) => !frame.captured).length
   if (missed) lines.push(`${missed} frame${missed === 1 ? '' : 's'} couldn't be captured (blank).`)
+  const cut = frames.filter((frame) => frame.captured && frame.cut).length
+  if (cut)
+    lines.push(
+      `In ${cut} frame${cut === 1 ? '' : 's'} some or all of the filmed area had scrolled out of view, and is blank there.`,
+    )
   const planned = plan.durationMs / (frames.length - 1)
   const widest = Math.max(...frames.slice(1).map((frame, index) => frame.at - frames[index].at))
   if (widest > planned * 1.5 + 10)

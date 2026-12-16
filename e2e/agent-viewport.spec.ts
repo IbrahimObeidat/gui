@@ -264,6 +264,27 @@ test('screenshots and filming of the page in sight leave the preview as it is', 
     expect(result.isError, JSON.stringify(result)).not.toBe(true)
     expect(result.content.some((item) => item.type === 'image')).toBe(true)
   }
+
+  // An element filmed as the page scrolls it partly away: what's still on screen is copied, and
+  // the rest of each frame left blank, rather than drawn by Chromium.
+  await ask(session, [{ css: 'body { min-height: 3000px }' }])
+  const preview = await session.previewPage()
+  await waitFor(
+    () => preview.evaluate(() => document.documentElement.scrollHeight > 2000),
+    'the page to grow',
+  )
+  const [scrolled] = await ask(session, [
+    {
+      name: 'preview_motion',
+      args: { play: 'scroll', deltaY: 150, crop: 'button', durationMs: 300, frames: 4 },
+    },
+  ])
+  expect(scrolled.isError, JSON.stringify(scrolled)).not.toBe(true)
+  expect(
+    scrolled.content.some((item) => item.text?.includes('had scrolled out of view')),
+    JSON.stringify(scrolled),
+  ).toBe(true)
+
   expect(
     await session.app.evaluate(
       () => (globalThis as { guiDrawnCaptures?: number }).guiDrawnCaptures,
