@@ -25,7 +25,6 @@ import {
 } from '../../../shared/device'
 import type { PhonePicks, Point, Rect } from '../../../shared/types'
 import { gui } from '../lib/api'
-import { cn } from '../lib/cn'
 import { Button } from '../lib/ui'
 import { DRAG_THRESHOLD, DraggedArea, isArea, PickedOutline, rectBetween } from '../pick/area'
 import { DeviceFrame as FrameEdge } from './device-frame'
@@ -244,10 +243,7 @@ function AreaPick({
       aria-label="Design mode"
       tabIndex={-1}
       data-device-pick=""
-      className={cn(
-        'absolute touch-none outline-none',
-        picks.busy ? 'cursor-progress' : 'cursor-crosshair',
-      )}
+      className="absolute cursor-crosshair touch-none outline-none"
       style={{
         left: bounds.x,
         top: bounds.y,

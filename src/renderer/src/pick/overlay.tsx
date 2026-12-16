@@ -336,7 +336,7 @@ export function PickOverlay() {
       onContextMenu={(event) => event.preventDefault()}
       className={cn(
         'fixed inset-0 overflow-hidden outline-none',
-        state.busy ? 'cursor-progress' : area ? 'cursor-crosshair' : 'cursor-default',
+        area ? 'cursor-crosshair' : 'cursor-default',
       )}
     >
       {state.resolved?.map((item) => (
