@@ -11,6 +11,15 @@ export interface Release {
 
 export const releases: Release[] = [
   {
+    version: '0.1.0-alpha.42',
+    date: '2026-12-17',
+    changes: [
+      'Gui now notifies you when an agent finishes a thread in another tab or while the window is away, and plays gentle airport-style chimes when a thread finishes, waits on you, or hits an error. Both notifications and sounds can be toggled and previewed in Settings → General.',
+      'If a chat pane stops responding, Gui now detects it and reloads the pane automatically, bringing back your unsent message with its picks and attachments.',
+      'Control-clicking a tab on Mac now opens its menu without sticking the tab to the pointer.',
+    ],
+  },
+  {
     version: '0.1.0-alpha.41',
     date: '2026-12-17',
     changes: [
