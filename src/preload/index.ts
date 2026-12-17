@@ -65,6 +65,8 @@ const api: GuiApi = {
   stopDevServer: send(Send.devServerStop),
   restartDevServer: send(Send.devServerRestart),
   showDevServerMenu: send(Send.showDevServerMenu),
+  showTooltip: send(Send.showTooltip),
+  hideTooltip: send(Send.hideTooltip),
   openAgentSettings: send(Send.openAgentSettings),
   showChatMenu: send(Send.showChatMenu),
   showProjectMenu: send(Send.showProjectMenu),

@@ -44,6 +44,7 @@ import { animateFade, animateSpring, motionMs, prefersReducedMotion } from '../l
 import { createPostDragClickGuard, dragWithSlop, trackDrag } from '../lib/pointer-drag'
 import { Badge, StatusDot } from '../lib/status'
 import { PanelHeader } from '../lib/surface'
+import { useWindowTooltips } from '../lib/tooltips'
 import { IconButton, Spinner, TIGHT_HIT_AREA } from '../lib/ui'
 import { ArchivePopover } from './archive'
 import { Composer, ImageDropOverlay, useImageDrop } from './composer'
@@ -94,6 +95,7 @@ function answerPermissionKeys() {
 }
 
 export function ChatPanel() {
+  useWindowTooltips()
   useEffect(() => connectChat(), [])
   useEffect(() => connectShape(), [])
   useEffect(() => answerPermissionKeys(), [])

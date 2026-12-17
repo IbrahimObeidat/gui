@@ -20,3 +20,21 @@ export const FILL = {
   light: { r: 0, g: 0, b: 0, a: 0.06 },
   dark: { r: 255, g: 255, b: 255, a: 0.08 },
 } as const
+
+/** Floating tooltip pill colors, matching --fg/--surface in light and --overlay/--fg in dark. */
+export const TOOLTIP = {
+  light: {
+    bg: '#18181a',
+    fg: '#f8f8fa',
+    muted: 'rgb(248 248 250 / 0.72)',
+    border: 'rgb(255 255 255 / 0.1)',
+    shadow: '0 4px 12px rgb(0 0 0 / 0.18), 0 1px 3px rgb(0 0 0 / 0.08)',
+  },
+  dark: {
+    bg: '#2f2f34',
+    fg: '#f0f0f2',
+    muted: '#b4b4bc',
+    border: 'rgb(255 255 255 / 0.14)',
+    shadow: '0 6px 16px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.25)',
+  },
+} as const

@@ -1,6 +1,7 @@
 import { type BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
 import { SHORTCUTS } from '../shared/shortcuts'
 import type { ToolbarMenuItem } from '../shared/types'
+import { hideWindowTooltip } from './tooltip'
 
 export { toolbarMenuItems } from '../shared/toolbar-menu'
 
@@ -16,6 +17,7 @@ export function showToolbarMenu(
   items: ToolbarMenuItem[],
   at: { x: number; y: number },
 ): Promise<string | null> {
+  hideWindowTooltip(win)
   return new Promise((resolve) => {
     const template = items.map((item): MenuItemConstructorOptions => {
       if (item.type === 'separator') return { type: 'separator' }

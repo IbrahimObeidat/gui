@@ -63,6 +63,7 @@ import { REVEAL_IN_FILES, THIS_COMPUTER, YOUR_COMPUTER } from '../shared/platfor
 import { PreviewText } from '../shared/preview-text'
 import { SHORTCUTS } from '../shared/shortcuts'
 import { replyRunning } from '../shared/stop-question'
+import type { TooltipRequest } from '../shared/tooltip'
 import {
   type AgentId,
   agentName,
@@ -229,6 +230,7 @@ import { Terminals } from './terminals'
 import { collapseText, rewriteText } from './text-edit'
 import { openAsText } from './text-editor'
 import { thumbnail } from './thumbnail'
+import { hideWindowTooltip, windowTooltip } from './tooltip'
 import {
   agreeTo,
   askToTrust,
@@ -1811,8 +1813,10 @@ export class ProjectTab implements ChatPanelOwner {
       { type: 'separator' },
       { label: 'Hide', click: () => this.resources.chat === chat && chat.setCanvasCommit(null) },
     ]
+    const targetWin = this.panel.popoutWindow ?? this.host.win
+    hideWindowTooltip(targetWin)
     Menu.buildFromTemplate(template).popup({
-      window: this.panel.popoutWindow ?? this.host.win,
+      window: targetWin,
       ...this.inWindow(this.chatView.webContents, at),
     })
   }
@@ -5903,6 +5907,7 @@ export class ProjectTab implements ChatPanelOwner {
 
   /** Resolves with the chosen item, or null when the menu closes without a choice. */
   private chooseScreenshot(at: { x: number; y: number } | null) {
+    hideWindowTooltip(this.host.win)
     return new Promise<ScreenshotAction | null>((resolve) => {
       const item = (
         label: string,
@@ -6116,7 +6121,33 @@ export class ProjectTab implements ChatPanelOwner {
 
   // Native menus
 
-  showDevServerMenu() {
+  showTooltip(sender: WebContents, request: TooltipRequest) {
+    const inChat = sender === this.chatView.webContents
+    const win = inChat ? (this.panel.popoutWindow ?? this.host.win) : this.host.win
+    const offset = inChat && !this.panel.popoutWindow ? this.chatView.getBounds() : { x: 0, y: 0 }
+    windowTooltip(win).show({
+      ...request,
+      anchor: {
+        x: request.anchor.x + offset.x,
+        y: request.anchor.y + offset.y,
+        width: request.anchor.width,
+        height: request.anchor.height,
+      },
+      ...(request.barBottom !== undefined ? { barBottom: request.barBottom + offset.y } : {}),
+    })
+  }
+
+  hideTooltip(sender: WebContents) {
+    const win =
+      sender === this.chatView.webContents
+        ? (this.panel.popoutWindow ?? this.host.win)
+        : this.host.win
+    hideWindowTooltip(win)
+  }
+
+  showDevServerMenu(at?: Point) {
+    hideWindowTooltip(this.host.win)
+    const pos = at ? { x: Math.round(at.x), y: Math.round(at.y) } : {}
     if (this.state.remote) {
       const url = this.state.preview.url ?? this.state.remote.url
       const template: MenuItemConstructorOptions[] = [
@@ -6130,7 +6161,7 @@ export class ProjectTab implements ChatPanelOwner {
           },
         },
       ]
-      Menu.buildFromTemplate(template).popup({ window: this.host.win })
+      Menu.buildFromTemplate(template).popup({ window: this.host.win, ...pos })
       return
     }
     const { status, url } = this.state.devServer
@@ -6158,7 +6189,7 @@ export class ProjectTab implements ChatPanelOwner {
         },
       },
     ]
-    Menu.buildFromTemplate(template).popup({ window: this.host.win })
+    Menu.buildFromTemplate(template).popup({ window: this.host.win, ...pos })
   }
 
   /**
@@ -6179,6 +6210,7 @@ export class ProjectTab implements ChatPanelOwner {
       },
     ]
     const window = this.panel.popoutWindow ?? this.host.win
+    hideWindowTooltip(window)
     Menu.buildFromTemplate(template).popup({
       window,
       ...this.inWindow(this.chatView.webContents, at),
@@ -6262,6 +6294,7 @@ export class ProjectTab implements ChatPanelOwner {
       one('Turn into Project…', () => promote(id)),
       one(REVEAL_IN_FILES, () => shell.showItemInFolder(board.framePath(id))),
     ]
+    hideWindowTooltip(this.host.win)
     Menu.buildFromTemplate(template).popup({
       window: this.host.win,
       ...(at && this.inWindow(null, at)),
@@ -6299,6 +6332,7 @@ export class ProjectTab implements ChatPanelOwner {
         click: () => void board.remove(section.frames),
       },
     ]
+    hideWindowTooltip(this.host.win)
     Menu.buildFromTemplate(template).popup({
       window: this.host.win,
       ...(at && this.inWindow(null, at)),
@@ -6407,6 +6441,7 @@ export class ProjectTab implements ChatPanelOwner {
         click: () => void this.boardAddFrame(preset.id, null),
       }),
     )
+    hideWindowTooltip(this.host.win)
     Menu.buildFromTemplate(template).popup({
       window: this.host.win,
       x: Math.round(at.x),
@@ -6442,6 +6477,7 @@ export class ProjectTab implements ChatPanelOwner {
           ]
         : []),
     ]
+    hideWindowTooltip(this.host.win)
     Menu.buildFromTemplate(template).popup({ window: this.host.win })
   }
 
@@ -6490,6 +6526,7 @@ export class ProjectTab implements ChatPanelOwner {
           shell.showItemInFolder(this.state.project.root),
       },
     ]
+    hideWindowTooltip(this.host.win)
     Menu.buildFromTemplate(template).popup({ window: this.host.win })
   }
 

@@ -20,6 +20,7 @@ import { getPrefs, setPrefs } from './prefs'
 import { guardAppContents, loadRenderer, PRELOAD } from './renderer'
 import { ProjectTab, type TabHost } from './tab'
 import { followSurface, surfaceColor } from './theme'
+import { hideWindowTooltip } from './tooltip'
 import { focusWindow, showWindow, showWindowInactive } from './window-presentation'
 
 export {
@@ -252,6 +253,7 @@ export class ProjectWindow implements TabHost {
   setFocusMode(on: boolean) {
     const focus = on && this.active.getState().project !== null
     if (focus === this.focus) return
+    hideWindowTooltip(this.win)
     // The preview grows into the window, or back, as the chrome slides away or returns.
     this.active.morphLayout('focus')
     this.focus = focus
@@ -269,6 +271,7 @@ export class ProjectWindow implements TabHost {
    */
   setShortcutsOpen(open: boolean) {
     if (open === this.sheet) return
+    hideWindowTooltip(this.win)
     this.sheet = open
     this.sendState()
     if (open) {
@@ -399,6 +402,7 @@ export class ProjectWindow implements TabHost {
   showTab(tab: ProjectTab) {
     if (!this.list.includes(tab)) return
     if (tab !== this.active) {
+      hideWindowTooltip(this.win)
       const previous = this.active
       this.active = tab
       previous.deactivate()
@@ -489,6 +493,7 @@ export class ProjectWindow implements TabHost {
 
   showTabMenu(id: string) {
     if (!this.byId(id)) return
+    hideWindowTooltip(this.win)
     const others = this.list.length > 1
     Menu.buildFromTemplate([
       { label: 'Close Tab', click: () => this.closeTab(id) },

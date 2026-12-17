@@ -164,7 +164,7 @@ export function Button({
         loading ? (
           <Spinner className="size-3.5" />
         ) : (
-          <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+          <Icon className="pointer-events-none size-3.5 shrink-0" aria-hidden="true" />
         )
       ) : null}
       {!iconOnly && (
@@ -188,7 +188,7 @@ export function Button({
           {shortcutText(shortcut)}
         </Kbd>
       )}
-      {Trailing && <Trailing className="size-3 shrink-0" aria-hidden="true" />}
+      {Trailing && <Trailing className="pointer-events-none size-3 shrink-0" aria-hidden="true" />}
     </button>
   )
 }
@@ -267,7 +267,11 @@ export function IconButton({
       }}
     >
       <Icon
-        className={cn('size-3.5', showSpin && 'animate-spin', filled && 'fill-current')}
+        className={cn(
+          'pointer-events-none size-3.5',
+          showSpin && 'animate-spin',
+          filled && 'fill-current',
+        )}
         aria-hidden="true"
       />
     </button>
@@ -306,7 +310,7 @@ export function Toggle({
       )}
       {...props}
     >
-      {Icon && <Icon className="size-3.5 shrink-0" aria-hidden="true" />}
+      {Icon && <Icon className="pointer-events-none size-3.5 shrink-0" aria-hidden="true" />}
       {children}
     </button>
   )
@@ -386,7 +390,7 @@ export function SegmentedControl<T extends string>({
                 : 'text-muted enabled:hover:bg-hover enabled:hover:text-fg',
             )}
           >
-            {Icon && <Icon className="size-3.5 shrink-0" aria-hidden="true" />}
+            {Icon && <Icon className="pointer-events-none size-3.5 shrink-0" aria-hidden="true" />}
             {!iconOnly && <span className="truncate">{segment.label}</span>}
           </button>
         )

@@ -55,6 +55,12 @@ import {
   VIEWPORT_SHORTCUTS,
 } from '../shared/shortcuts'
 import {
+  MAX_TOOLTIP_DETAIL,
+  MAX_TOOLTIP_LABEL,
+  MAX_TOOLTIP_SHORTCUT,
+  type TooltipRequest,
+} from '../shared/tooltip'
+import {
   type CustomAgentEntry,
   type ImageAttachment,
   isAgentId,
@@ -189,6 +195,7 @@ import { getSymbols } from './symbols'
 import { systemName } from './system-name'
 import type { OpeningOptions, ProjectTab } from './tab'
 import { showToolbarMenu, toolbarMenuItems } from './toolbar-menu'
+import { hideWindowTooltip } from './tooltip'
 import { prepareTranscription } from './transcribe'
 import { isTrusted } from './trust'
 import {
@@ -642,6 +649,7 @@ async function promoteFrame(win: ProjectWindow, tab: ProjectTab, id: string) {
 async function showRecentBoardMenu(win: ProjectWindow, id: string) {
   const root = await canvasRoot(id)
   if (!root) return
+  hideWindowTooltip(win.win)
   const reveal = { label: REVEAL_IN_FILES, click: () => shell.showItemInFolder(root) }
   if (!boardIdOf(root)) {
     Menu.buildFromTemplate([
@@ -817,6 +825,34 @@ function isRect(value: unknown): value is Rect {
   if (!value || typeof value !== 'object') return false
   const rect = value as Record<string, unknown>
   return ['x', 'y', 'width', 'height'].every((key) => isNumber(rect[key]))
+}
+
+function isTooltipRequest(value: unknown): value is TooltipRequest {
+  if (!value || typeof value !== 'object') return false
+  const req = value as Record<string, unknown>
+  if (!isString(req.label) || !req.label.trim() || req.label.length > MAX_TOOLTIP_LABEL) {
+    return false
+  }
+  if (
+    req.shortcut !== undefined &&
+    (!isString(req.shortcut) || req.shortcut.length > MAX_TOOLTIP_SHORTCUT)
+  ) {
+    return false
+  }
+  if (
+    req.detail !== undefined &&
+    (!isString(req.detail) || req.detail.length > MAX_TOOLTIP_DETAIL)
+  ) {
+    return false
+  }
+  if (!isRect(req.anchor)) return false
+  if (!req.size || typeof req.size !== 'object') return false
+  const size = req.size as Record<string, unknown>
+  if (!isNumber(size.width) || !isNumber(size.height) || size.width <= 0 || size.height <= 0) {
+    return false
+  }
+  if (req.barBottom !== undefined && !isNumber(req.barBottom)) return false
+  return true
 }
 
 /** What the composer sends: it re-encodes every image, so never a GIF. */
@@ -1228,7 +1264,13 @@ function registerIpc() {
   onWindow(Send.devServerStart, (win) => win.activeTab.startDevServer())
   on(Send.devServerStop, (tab) => tab.stopDevServer())
   onWindow(Send.devServerRestart, (win) => win.activeTab.restartDevServer())
-  on(Send.showDevServerMenu, (tab) => tab.showDevServerMenu())
+  on(Send.showDevServerMenu, (tab, at) => tab.showDevServerMenu(isPoint(at) ? at : undefined))
+  ipcMain.on(Send.showTooltip, (event, req: unknown) => {
+    if (isTooltipRequest(req)) tabFor(event)?.showTooltip(event.sender, req)
+  })
+  ipcMain.on(Send.hideTooltip, (event) => {
+    tabFor(event)?.hideTooltip(event.sender)
+  })
   // The chat's picker may open Settings on the agents, and nothing else of Settings.
   on(Send.openAgentSettings, () => openSettings('agents'))
   ipcMain.on(Send.showChatMenu, (event, at: unknown) => {
@@ -1803,6 +1845,9 @@ const SHOW_CHAT_ITEM = 'show-chat'
 const HIDE_CHAT_ITEM = 'hide-chat'
 const SHOW_TERMINAL_ITEM = 'show-terminal'
 const HIDE_TERMINAL_ITEM = 'hide-terminal'
+const START_SERVER_ITEM = 'start-dev-server'
+const RESTART_SERVER_ITEM = 'restart-dev-server'
+const STOP_SERVER_ITEM = 'stop-dev-server'
 
 type SyncedItem = Pick<MenuItemConstructorOptions, 'checked' | 'enabled' | 'visible'>
 
@@ -1825,11 +1870,21 @@ function syncedItemStates(): Record<string, SyncedItem> {
     !!tab &&
     chatWillHide({ chatVisible: tab.state.chatVisible, poppedOut: !!tab.popoutWindow, focusMode })
   const hideTerminal = !!tab && terminalWillHide({ drawerOpen: tab.state.drawer.open, focusMode })
+  const localProject = !!tab?.state.project && !tab.state.remote
+  const serverRunning =
+    localProject &&
+    (tab.state.devServer.status === 'running' || tab.state.devServer.status === 'starting')
   return {
     [SHOW_CHAT_ITEM]: { visible: !hideChat },
     [HIDE_CHAT_ITEM]: { visible: hideChat },
     [SHOW_TERMINAL_ITEM]: { visible: !hideTerminal },
     [HIDE_TERMINAL_ITEM]: { visible: hideTerminal },
+    [RESTART_SERVER_ITEM]: { visible: serverRunning, enabled: serverRunning },
+    [START_SERVER_ITEM]: {
+      visible: !serverRunning,
+      enabled: localProject && !!tab?.state.project?.devCommand,
+    },
+    [STOP_SERVER_ITEM]: { enabled: serverRunning },
     [FOCUS_MODE_ITEM]: { checked: menuWindow()?.focusMode ?? false },
     [RULERS_ITEM]: { checked: getPrefs().rulers },
     [AUTO_MODE_ITEM]: { checked: tab?.autoApprove ?? false },
@@ -2145,6 +2200,24 @@ function buildMenu() {
         ...showOrHide('toggleTerminal', SHOW_TERMINAL_ITEM, HIDE_TERMINAL_ITEM, (w) =>
           w.toggleDrawer(),
         ),
+        {
+          id: RESTART_SERVER_ITEM,
+          label: 'Restart Dev Server',
+          ...synced[RESTART_SERVER_ITEM],
+          click: withWindow((w) => w.restartDevServer()),
+        },
+        {
+          id: START_SERVER_ITEM,
+          label: 'Start Dev Server',
+          ...synced[START_SERVER_ITEM],
+          click: withWindow((w) => w.startDevServer()),
+        },
+        {
+          id: STOP_SERVER_ITEM,
+          label: 'Stop Dev Server',
+          ...synced[STOP_SERVER_ITEM],
+          click: withWindow((w) => w.stopDevServer()),
+        },
         { type: 'separator' },
         ...item('nextPane', { click: withWindow((w) => w.focusPane(1)) }),
         ...item('previousPane', { click: withWindow((w) => w.focusPane(-1)) }),

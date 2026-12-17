@@ -21,7 +21,16 @@ import {
 } from '../../../shared/types'
 import { gui } from '../lib/api'
 import { cn } from '../lib/cn'
-import { ChevronDown, Info, Plus, SquareTerminal, TriangleAlert } from '../lib/icons'
+import {
+  ChevronDown,
+  Info,
+  Play,
+  Plus,
+  RotateCw,
+  Square,
+  SquareTerminal,
+  TriangleAlert,
+} from '../lib/icons'
 import { trackDrag } from '../lib/pointer-drag'
 import { StatusDot } from '../lib/status'
 import { Banner, PanelHeader } from '../lib/surface'
@@ -108,6 +117,9 @@ export function Drawer({ state }: { state: WindowState }) {
   const shown = drawer.tab ?? 'server'
   const failed = crashed(state)
   const outside = stoppedOutside(state)
+  const serverRunning =
+    !state.remote && (state.devServer.status === 'running' || state.devServer.status === 'starting')
+  const serverStartable = !state.remote && !serverRunning && !failed && !!project.devCommand
   const exited = terminals.find((terminal) => terminal.id === shown)?.exited ?? false
 
   const tabs: TabEntry[] = [
@@ -281,6 +293,39 @@ export function Drawer({ state }: { state: WindowState }) {
                         Restart
                       </Button>
                     </>
+                  )}
+                  {serverRunning && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={RotateCw}
+                        title="Restart dev server"
+                        onClick={() => gui.restartDevServer()}
+                      >
+                        Restart
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={Square}
+                        title="Stop dev server"
+                        onClick={() => gui.stopDevServer()}
+                      >
+                        Stop
+                      </Button>
+                    </div>
+                  )}
+                  {serverStartable && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={Play}
+                      title="Start dev server"
+                      onClick={() => gui.startDevServer()}
+                    >
+                      Start
+                    </Button>
                   )}
                 </>
               ) : (

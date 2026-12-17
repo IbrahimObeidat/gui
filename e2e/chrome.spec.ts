@@ -531,3 +531,121 @@ test('the toolbar leaves draggable titlebar space beside the address field and o
   expect(narrow.formWidth).toBeGreaterThanOrEqual(240)
   expect(narrow.formWidth).toBeLessThan(400)
 })
+
+/** Runs in main: inspects the window's floating tooltip view when mounted and visible. */
+async function tooltipState({ BrowserWindow, WebContentsView }: ElectronModule) {
+  const win = BrowserWindow.getAllWindows()[0]
+  if (!win) return null
+  const view = win.contentView.children.find(
+    (child): child is InstanceType<typeof WebContentsView> =>
+      child instanceof WebContentsView &&
+      child.webContents.getURL().startsWith('data:text/html') &&
+      child.getVisible(),
+  )
+  if (!view) return null
+  const text = (await view.webContents.executeJavaScript(`(() => {
+    const tip = document.getElementById('tip');
+    if (!tip || !tip.classList.contains('shown')) return null;
+    return {
+      label: document.getElementById('label')?.textContent ?? '',
+      shortcut: document.getElementById('shortcut')?.textContent ?? '',
+      detail: document.getElementById('detail')?.textContent ?? '',
+    };
+  })()`)) as { label: string; shortcut: string; detail: string } | null
+  if (!text) return null
+  return { ...text, bounds: view.getBounds() }
+}
+
+test('hovering toolbar icons shows floating tooltips over the preview and switches cleanly across icons', async ({
+  launch,
+}) => {
+  const session = await launch({ fixture: 'vite' })
+  await session.waitForPreview()
+
+  const bar = toolbar(session)
+  const barBox = await bar.boundingBox()
+  if (!barBox) throw new Error('Toolbar missing')
+
+  // Hovering a top-right icon displays the floating tooltip view cleanly below the toolbar.
+  const select = bar.getByRole('button', { name: 'Design mode', exact: true })
+  await select.hover()
+  const first = await waitFor(
+    () => session.app.evaluate(tooltipState),
+    'Design mode tooltip to show',
+  )
+  expect(first.label).toBe('Design mode')
+  expect(first.shortcut).toBe(process.platform === 'darwin' ? '⌘D' : 'Ctrl+D')
+  expect(first.bounds.y).toBeGreaterThanOrEqual(Math.round(barBox.y + barBox.height))
+  await session.shot('tooltip-design-mode')
+
+  // Moving to neighboring top-right icons updates the tooltip immediately and stays inside the window.
+  const chat = bar.getByRole('button', { name: 'Hide chat', exact: true })
+  await chat.hover()
+  const second = await waitFor(async () => {
+    const tip = await session.app.evaluate(tooltipState)
+    return tip?.label === 'Hide chat' ? tip : null
+  }, 'Hide chat tooltip to show')
+  expect(second.shortcut).toBe(process.platform === 'darwin' ? '⌘B' : 'Ctrl+B')
+  const [contentWidth = 0] = await session.app.evaluate(
+    ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getContentSize() ?? [0, 0],
+  )
+  expect(second.bounds.x + second.bounds.width).toBeLessThanOrEqual(contentWidth)
+  await session.shot('tooltip-chat')
+
+  // Hovering the dev server status button clearly names it and its menu actions.
+  const status = serverStatus(session)
+  await status.hover()
+  const serverTip = await waitFor(async () => {
+    const tip = await session.app.evaluate(tooltipState)
+    return tip?.label === 'Dev server: Running' ? tip : null
+  }, 'Dev server tooltip to show')
+  expect(serverTip.detail).toContain('Restart, stop, logs')
+  await session.shot('tooltip-dev-server')
+
+  // Moving off the toolbar hides the tooltip and restores the native title attribute.
+  await session.chrome.mouse.move(10, barBox.y + barBox.height + 40)
+  await waitFor(
+    async () => (await session.app.evaluate(tooltipState)) === null,
+    'tooltip to hide after leaving toolbar',
+  )
+  await expect(select).toHaveAttribute(
+    'title',
+    process.platform === 'darwin' ? 'Design mode (⌘D)' : 'Design mode (Ctrl+D)',
+  )
+  await expect(status).toHaveAttribute('title', /^Dev server: Running\n/)
+})
+
+test('the dev server can be stopped and started from the Dev server drawer header and the View menu', async ({
+  launch,
+}) => {
+  const session = await launch({ fixture: 'vite' })
+  await session.waitForPreview()
+
+  // Open the Dev server drawer tab: Stop and Restart controls are directly visible while running.
+  await session.chrome.evaluate(() => window.gui.showLogs())
+  await waitFor(() => logsOpen(session), 'the Dev server drawer to open')
+  const drawer = session.chrome.getByRole('region', { name: 'Terminal' })
+  await expect(drawer.getByRole('button', { name: 'Restart', exact: true })).toBeVisible()
+  await expect(drawer.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
+  await session.shot('drawer-dev-server-controls')
+
+  // Stopping from the drawer stops the dev server (idle / Not running) and swaps to Start.
+  await drawer.getByRole('button', { name: 'Stop', exact: true }).click()
+  await waitFor(
+    async () => (await session.state()).devServer.status === 'idle',
+    'the dev server to stop from the drawer',
+  )
+  await expect(serverStatus(session)).toHaveAccessibleName('Dev server: Not running')
+  await expect(drawer.getByRole('button', { name: 'Start', exact: true })).toBeVisible()
+
+  // Starting from the View menu brings the dev server back up, and Stop Dev Server stops it again.
+  await clickMenu(session, 'Start Dev Server')
+  await session.waitForPreview()
+  await expect(serverStatus(session)).toHaveAccessibleName('Dev server: Running')
+  await clickMenu(session, 'Stop Dev Server')
+  await waitFor(
+    async () => (await session.state()).devServer.status === 'idle',
+    'the dev server to stop from the View menu',
+  )
+  await expect(serverStatus(session)).toHaveAccessibleName('Dev server: Not running')
+})

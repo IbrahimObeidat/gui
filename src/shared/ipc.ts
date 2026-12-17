@@ -6,6 +6,7 @@ import type { DeviceInput, PreviewTarget } from './device'
 import type { FindCommand, FindResult } from './find'
 import type { GitHubState } from './github'
 import type { SymbolImages } from './symbols'
+import type { TooltipRequest } from './tooltip'
 import type {
   AgentId,
   ChatFloat,
@@ -124,6 +125,8 @@ export const Send = {
   devServerStop: 'devserver:stop',
   devServerRestart: 'devserver:restart',
   showDevServerMenu: 'menu:devserver',
+  showTooltip: 'tooltip:show',
+  hideTooltip: 'tooltip:hide',
   openAgentSettings: 'settings:open-agents',
   showChatMenu: 'menu:chat',
   showProjectMenu: 'menu:project',
@@ -438,7 +441,11 @@ export interface GuiApi {
   startDevServer(): void
   stopDevServer(): void
   restartDevServer(): void
-  showDevServerMenu(): void
+  showDevServerMenu(at?: Point): void
+  /** Shows a floating tooltip overlay in the window above child views (preview, chat). */
+  showTooltip(request: TooltipRequest): void
+  /** Hides any visible floating tooltip overlay in the window. */
+  hideTooltip(): void
   /** Opens Settings on its agents, from the chat's agent and model picker */
   openAgentSettings(): void
   /**

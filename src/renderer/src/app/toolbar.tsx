@@ -1231,6 +1231,7 @@ function AddressBar({ state }: { state: WindowState }) {
   const reloadable = phone ? preview.device.status === 'running' : !!preview.url || website !== null
   // While focused, the field shows the user's draft; otherwise it follows navigation.
   const [draft, setDraft] = useState<string | null>(null)
+  const serverButton = useRef<HTMLButtonElement>(null)
   // The address of what's on screen, or being loaded, or failed to load: the website the agent
   // opened over the app, while it's there.
   const url = phone
@@ -1248,10 +1249,17 @@ function AddressBar({ state }: { state: WindowState }) {
     : devServer.status === 'idle' && noCommand
       ? 'Enter your app’s address'
       : label
-  // The label already says whether it stopped with an error; the exit code is in the logs.
+  const running = devServer.status === 'running' || devServer.status === 'starting'
+  // Name the dev server and its menu actions clearly so hovering the status button explains
+  // how to restart, stop, or inspect logs.
+  const serverActions = running
+    ? 'Restart, stop, logs'
+    : project?.devCommand
+      ? 'Start, logs'
+      : 'Show logs'
   const tooltip = state.remote
-    ? [label, state.remote.origin].join(' — ')
-    : [label, devServer.command].filter(Boolean).join(' — ')
+    ? `${label}\n${state.remote.origin}`
+    : `Dev server: ${label}\n${[devServer.command, serverActions].filter(Boolean).join(' · ')}`
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -1337,18 +1345,26 @@ function AddressBar({ state }: { state: WindowState }) {
             </span>
           }
           leading={
-            // A round target around the dot, its focus ring and hover drawn on the circle so
-            // they stay clear of the address beside it.
+            // A compact menu button around the status dot + chevron so the dev-server menu
+            // (restart, stop, logs) reads clearly as clickable while staying quiet beside the URL.
             <button
+              ref={serverButton}
               type="button"
               aria-label={state.remote ? `Remote preview: ${label}` : `Dev server: ${label}`}
               aria-haspopup="menu"
               title={tooltip}
-              onClick={() => gui.showDevServerMenu()}
+              onClick={() => {
+                const box = serverButton.current?.getBoundingClientRect()
+                gui.showDevServerMenu(box ? { x: box.left, y: box.bottom + MENU_GAP } : undefined)
+              }}
               className={`group no-drag flex h-full shrink-0 items-center pr-1.5 pl-1 outline-none ${PRESS}`}
             >
-              <span className="flex size-5 items-center justify-center rounded-full transition-[background-color,opacity] group-hover:bg-hover group-focus-visible:outline-2 group-focus-visible:outline-offset-0 group-focus-visible:outline-muted">
+              <span className="flex h-5 items-center gap-0.5 rounded-sm pr-1 pl-1.5 text-subtle transition-[color,background-color,opacity] group-hover:bg-hover group-hover:text-fg group-focus-visible:outline-2 group-focus-visible:outline-offset-0 group-focus-visible:outline-muted">
                 <StatusDot status={status} />
+                <ChevronDown
+                  className="pointer-events-none size-3 shrink-0 opacity-70 transition-opacity group-hover:opacity-100"
+                  aria-hidden="true"
+                />
               </span>
             </button>
           }

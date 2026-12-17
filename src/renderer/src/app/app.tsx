@@ -3,6 +3,7 @@ import { FOCUS_BAR_HEIGHT, TOOLBAR_HEIGHT } from '../../../shared/layout'
 import type { WindowState } from '../../../shared/types'
 import { gui } from '../lib/api'
 import { cn } from '../lib/cn'
+import { useWindowTooltips } from '../lib/tooltips'
 import { Button } from '../lib/ui'
 import { useWindowState } from '../lib/use-window-state'
 import { Canvas, DeveloperToolsBanner, EnvBanner } from './canvas'
@@ -14,6 +15,7 @@ import { TabStrip } from './tab-strip'
 import { focusAddressBar, PreviewAgentPill, Toolbar } from './toolbar'
 
 export function App() {
+  useWindowTooltips()
   const state = useWindowState()
   const focusMode = state?.focusMode ?? false
   const sheet = state?.shortcutsOpen ?? false
