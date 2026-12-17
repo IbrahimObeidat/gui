@@ -11,6 +11,14 @@ export interface Release {
 
 export const releases: Release[] = [
   {
+    version: '0.1.0-alpha.41',
+    date: '2026-12-17',
+    changes: [
+      'Toolbar and chat icon buttons now show tooltips above the preview, naming each tool and its shortcut and switching immediately as you move across icons.',
+      'The dev server status indicator in the address bar now shows a dropdown chevron and a tooltip listing its actions, and you can also stop, start, or restart the dev server from the Dev server drawer header and the View menu.',
+    ],
+  },
+  {
     version: '0.1.0-alpha.40',
     date: '2026-12-16',
     changes: [
