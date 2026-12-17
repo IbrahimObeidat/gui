@@ -1,7 +1,10 @@
 import { join } from 'node:path'
 import { app, type WebContents } from 'electron'
+import { IS_MAC } from '../shared/platform'
 import { appEnding, sendCrashReport } from './crash-reports'
 import { openExternal } from './desktop-open'
+import { watchForFreeze } from './frozen-page'
+import { execFile } from './process'
 import { RendererExits } from './renderer-exits'
 
 export type RendererPage = 'index' | 'chat' | 'settings' | 'pick' | 'guides'
@@ -50,11 +53,11 @@ export function guardAppContents(wc: WebContents) {
     openInBrowser(url)
     return { action: 'deny' }
   })
-  reloadAfterCrash(wc)
+  keepAlive(wc)
 }
 
-/** A crashed app page reloaded more often than this in a minute is left as it is. */
-const MAX_CRASH_RELOADS = 3
+/** An app page that crashed or froze more often than this in a minute is left as it is. */
+const MAX_RELOADS = 3
 
 /** One for every app page: renderers that went away together are told apart from a crash. */
 const exits = new RendererExits(
@@ -64,22 +67,51 @@ const exits = new RendererExits(
 
 /**
  * Gui's own pages hold no state main doesn't have, so one whose renderer crashed loads again
- * and is sent it, instead of staying blank. A page that keeps crashing stops being reloaded.
+ * and is sent it, instead of staying blank; so does one that froze, once its renderer is ended.
+ * A page that keeps crashing or freezing stops being reloaded.
  */
-function reloadAfterCrash(wc: WebContents) {
+function keepAlive(wc: WebContents) {
   let reloads: number[] = []
+  /** Its process is ended because the page froze, which is what's reported. */
+  let froze = false
+  const mayReload = () => {
+    const now = Date.now()
+    reloads = reloads.filter((at) => now - at < 60_000)
+    return !wc.isDestroyed() && reloads.length < MAX_RELOADS
+  }
   wc.on('render-process-gone', (_event, details) => {
     if (details.reason === 'clean-exit' || wc.isDestroyed()) return
-    console.error(`[gui] ${wc.getURL()} renderer gone (${details.reason})`)
+    const reason = froze ? 'stopped responding' : details.reason
+    froze = false
+    console.error(`[gui] ${wc.getURL()} renderer gone (${reason})`)
     // Which page, not its full address: a file URL names the user's folders.
     const page = wc.getURL().split('/').pop()?.split(/[?#]/)[0] ?? 'unknown'
-    exits.gone(page, details, () => {
-      if (wc.isDestroyed()) return
-      const now = Date.now()
-      reloads = reloads.filter((at) => now - at < 60_000)
-      if (reloads.length >= MAX_CRASH_RELOADS) return
-      reloads.push(now)
+    exits.gone(page, { ...details, reason }, () => {
+      if (!mayReload()) return
+      reloads.push(Date.now())
       wc.reload()
     })
+  })
+  watchForFreeze(wc, {
+    trace: traceProcess,
+    revive: () => {
+      if (!mayReload()) return
+      froze = true
+      wc.forcefullyCrashRenderer()
+    },
+  })
+}
+
+/**
+ * What every thread of a frozen page's process was waiting on, in `frozen-page.txt` in Gui's
+ * folder: the only way to tell why it froze. It stays on this Mac; the last one is kept.
+ */
+function traceProcess(pid: number) {
+  if (!IS_MAC) return Promise.resolve()
+  const file = join(app.getPath('userData'), 'frozen-page.txt')
+  return new Promise<void>((resolve) => {
+    execFile('/usr/bin/sample', [String(pid), '1', '-file', file], { timeout: 5000 }, () =>
+      resolve(),
+    )
   })
 }

@@ -1477,6 +1477,14 @@ export interface Turn {
   reverted: boolean
 }
 
+/** The message being written in the chat, by part: its text, and what goes out with it. */
+export const UNSENT_PARTS = ['draft', 'attachments', 'recordings', 'followUp'] as const
+export type UnsentPart = (typeof UNSENT_PARTS)[number]
+
+export function isUnsentPart(value: unknown): value is UnsentPart {
+  return UNSENT_PARTS.some((part) => part === value)
+}
+
 export interface ChatSnapshot {
   /** Last ordered update included for each turn; absent IDs have not emitted yet. */
   revisions?: Record<string, number>
@@ -1486,6 +1494,8 @@ export interface ChatSnapshot {
   float?: ChatFloat
   /** Whether anyone can see the chat page now (`onChatSeen`); when it asks (`getChat`) */
   seen?: boolean
+  /** What was being written when the page went away (`keepUnsent`), when it asks (`getChat`) */
+  unsent?: Partial<Record<UnsentPart, string>>
 }
 
 /** A preview clip saved locally, attached to a draft or kept with a turn. */

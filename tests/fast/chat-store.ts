@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { type ChatTurnUpdate, TurnPublisher } from '../../src/shared/chat-transport'
-import type { ChatMeta, ChatSnapshot, Turn } from '../../src/shared/types'
+import type { ChatMeta, ChatSnapshot, Turn, UnsentPart } from '../../src/shared/types'
 
 const listeners = new Map<string, (value: never) => void>()
 const requests: { resolve: (snapshot: ChatSnapshot) => void; reject: (error: Error) => void }[] = []
+/** The message being written, as main holds it. */
+const unsent: NonNullable<ChatSnapshot['unsent']> = {}
 const gui = new Proxy(
   {},
   {
@@ -11,6 +13,10 @@ const gui = new Proxy(
       if (name === 'getChat')
         return () =>
           new Promise<ChatSnapshot>((resolve, reject) => requests.push({ resolve, reject }))
+      if (name === 'keepUnsent')
+        return (part: UnsentPart, json: string) => {
+          unsent[part] = json
+        }
       if (name.startsWith('on'))
         return (listener: (value: never) => void) => {
           listeners.set(name, listener)
@@ -257,10 +263,47 @@ assert.equal(serializeDraft(useChat.getState().draft.doc).text, '[Image 1] make 
 // Once something is written, a later transcript leaves it alone.
 say('onRecordingUpdate', { id: 'clip', narration: { status: 'done', text: 'other words' } })
 assert.equal(serializeDraft(useChat.getState().draft.doc).text, '[Image 1] make it blue')
-useChat.setState({ attachments: [], recordings: [] })
+// The page loads again (it froze or crashed): the message is as it was, its pick, picture and
+// clip in place.
+const { applyDraft, setFollowUp } = await import('../../src/renderer/src/chat/store')
+const { createDraft } = await import('../../src/renderer/src/chat/draft')
+const picked = { ...meta, queue: [], selection: [{ id: 'pick' }] } as unknown as ChatMeta
+emit('onChatReset', { meta: picked, turns: [], revisions: {} })
+await new Promise((resolve) => setTimeout(resolve, 10))
+applyDraft(useChat.getState().draft.tr.insertText('but bigger'))
+setFollowUp('turn')
+useChat.setState(({ attachments }) => ({
+  attachments: attachments.map((image) => ({ ...image, asset: new Blob(['full']) })),
+}))
+const message = () => {
+  const { draft, attachments, recordings, followUp } = useChat.getState()
+  const images = attachments.map(({ name, data, asset }) => ({ name, data, asset }))
+  return { ...serializeDraft(draft.doc), images, clips: recordings.map(({ id }) => id), followUp }
+}
+const written = message()
+assert.equal(written.text, '[Image 1] make it blue [Selection 1] but bigger')
 disconnect()
+requests.length = 0
+const empty = { attachments: [], recordings: [], followUp: null }
+useChat.setState({ meta: null, draft: createDraft(), ...empty })
+const disconnectAgain = connectChat()
+requests.shift()?.resolve({ meta: picked, turns: [], revisions: {}, unsent })
+await new Promise((resolve) => setTimeout(resolve, 10))
+assert.deepEqual(message(), {
+  ...written,
+  // A canvas image's full copy, a Blob, isn't kept; the image is.
+  images: [{ name: 'shot.png', data: 'AAAA', asset: undefined }],
+})
+// Only as the page loads: later snapshots don't bring back what has been cleared since.
+useChat.setState({ draft: createDraft(), ...empty })
+publisher.update(turn)
+update()
+requests.shift()?.resolve({ meta, turns: [], revisions: {}, unsent: { draft: unsent.draft } })
+await new Promise((resolve) => setTimeout(resolve, 10))
+assert.equal(message().text, '')
+disconnectAgain()
 await new Promise((resolve) => setTimeout(resolve, 280))
 assert.equal(requests.length, 0)
 console.log(
-  'Chat store checks passed: initial race, duplicates, recovery, deferred reset, final-event retries, queue edit/reorder/send-from-middle, bounded failures, retry cancellation and a transcript beside an image.',
+  'Chat store checks passed: initial race, duplicates, recovery, deferred reset, final-event retries, queue edit/reorder/send-from-middle, bounded failures, retry cancellation, a transcript beside an image and an unsent message kept across a reload.',
 )

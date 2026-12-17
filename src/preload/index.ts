@@ -192,6 +192,7 @@ const api: GuiApi = {
   chatBoxHeight: send(Send.chatBoxHeight),
   holdChat: send(Send.holdChat),
   chatDrafted: send(Send.chatDrafted),
+  keepUnsent: send(Send.keepUnsent),
   send: (text, images, recordings, followUp, steer) =>
     legacyInvoke(Invoke.send, text, images, recordings, followUp, steer),
   cancel: send(Send.cancel),

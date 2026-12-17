@@ -2,15 +2,16 @@ import type { EditorState, Transaction } from 'prosemirror-state'
 import { create } from 'zustand'
 import { MAX_IMAGES } from '../../../shared/bounded'
 import { applyTurnUpdate, type ChatTurnUpdate } from '../../../shared/chat-transport'
-import type {
-  ChatFloat,
-  ChatMeta,
-  ChatSnapshot,
-  ImageAttachment,
-  Picked,
-  QueuedMessage,
-  RecordingAttachment,
-  Turn,
+import {
+  type ChatFloat,
+  type ChatMeta,
+  type ChatSnapshot,
+  type ImageAttachment,
+  type Picked,
+  type QueuedMessage,
+  type RecordingAttachment,
+  type Turn,
+  UNSENT_PARTS,
 } from '../../../shared/types'
 import { gui } from '../lib/api'
 import {
@@ -22,6 +23,7 @@ import {
   pieceIds,
   removePieces,
   replaceText,
+  schema,
   serializeDraft,
   setText,
 } from './draft'
@@ -138,6 +140,8 @@ export function keyedAnswer(turns: Turn[], allow: boolean) {
 let floatReceived = false
 /** The same for whether the page is in sight. */
 let seenReceived = false
+/** The page's first snapshot came: the one that brings back an unsent message (`restoreUnsent`). */
+let loaded = false
 
 /**
  * In sight or out of it. Out of sight, whatever turns or sweeps for as long as it's there
@@ -292,6 +296,30 @@ export function replaceDraftText(text: string, caret: number) {
 /** An empty draft, with nothing to undo: ⌘Z goes back to undoing the agent's changes. */
 function clearDraft() {
   useChat.setState({ draft: newDraft() })
+}
+
+/**
+ * Main has everything this page shows except the message being written, so each part of that
+ * goes to main as it changes: a chat that froze or crashed loads again with it.
+ */
+function keepUnsent(state: ChatStore, previous: ChatStore) {
+  for (const part of UNSENT_PARTS) {
+    const now = part === 'draft' ? state.draft.doc : state[part]
+    const before = part === 'draft' ? previous.draft.doc : previous[part]
+    if (now === before) continue
+    // Without a canvas image's full-quality copy, a Blob, which JSON can't hold.
+    gui.keepUnsent(
+      part,
+      JSON.stringify(now, (key, value) => (key === 'asset' ? undefined : value)),
+    )
+  }
+}
+
+function restoreUnsent({ draft, ...rest }: NonNullable<ChatSnapshot['unsent']>) {
+  for (const [part, json] of Object.entries(rest)) useChat.setState({ [part]: JSON.parse(json) })
+  if (!draft) return
+  const doc = schema.nodeFromJSON(JSON.parse(draft))
+  useChat.setState({ draft: createDraft(doc, pieceAttached) })
 }
 
 /** Whether the draft has anything to send besides its pieces. */
@@ -854,6 +882,10 @@ function requestSnapshot(generation: number, attempt: number) {
     .then((snapshot) => {
       // The page's first word of it, on load; after that main sends each change.
       if (snapshot.seen !== undefined && !seenReceived) setSeen(snapshot.seen)
+      if (!loaded) {
+        loaded = true
+        if (snapshot.unsent) restoreUnsent(snapshot.unsent)
+      }
       applyInOrder(() => {
         if (generation !== recoveryGeneration) return
         applySnapshot(snapshot)
@@ -885,6 +917,7 @@ function requestSnapshot(generation: number, attempt: number) {
 
 export function connectChat() {
   recovering = true
+  loaded = false
   const offs = [
     gui.onChatMeta((meta) => {
       if (recovering || recoveryRequired) recoveryMeta = meta
@@ -917,6 +950,7 @@ export function connectChat() {
       )
         queueSyncPicks()
     }),
+    useChat.subscribe(keepUnsent),
     gui.onCommand((command) => {
       if (command === 'chooseModel') chooseModel()
       else if (command === 'newChat' && useChat.getState().meta)

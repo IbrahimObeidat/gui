@@ -72,6 +72,7 @@ import {
   isPanelEdge,
   isProjectTemplate,
   isTerminalId,
+  isUnsentPart,
   isViewport,
   type ProjectTemplate,
   type Rect,
@@ -1649,6 +1650,9 @@ function registerIpc() {
   on(Send.chatBoxHeight, (tab, height) => isNumber(height) && tab.chatBoxHeight(height))
   on(Send.holdChat, (tab, held) => tab.holdChat(held === true))
   on(Send.chatDrafted, (tab, drafted) => tab.chatDrafted(drafted === true))
+  on(Send.keepUnsent, (tab, part, json) => {
+    if (isUnsentPart(part) && isString(json)) tab.keepUnsent(part, json)
+  })
   on(Send.resizeChat, (tab, edge, dx, dy) => {
     if (isPanelEdge(edge) && isNumber(dx) && isNumber(dy)) tab.resizeChat(edge, dx, dy)
   })

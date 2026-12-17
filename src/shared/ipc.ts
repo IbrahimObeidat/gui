@@ -41,6 +41,7 @@ import type {
   StorageKind,
   TerminalId,
   ToolbarMenuItem,
+  UnsentPart,
   VariationAction,
   Viewport,
   WhileWorking,
@@ -208,6 +209,7 @@ export const Send = {
   chatBoxHeight: 'chat:box-height',
   holdChat: 'chat:hold',
   chatDrafted: 'chat:drafted',
+  keepUnsent: 'chat:keep-unsent',
   removeQueued: 'chat:queue-remove',
   editQueued: 'chat:queue-edit',
   moveQueued: 'chat:queue-move',
@@ -747,6 +749,11 @@ export interface GuiApi {
   holdChat(held: boolean): void
   /** The message box has something to send (text or attachments): the panel stays open. */
   chatDrafted(drafted: boolean): void
+  /**
+   * A part of the message being written, as JSON. Main only holds it, in memory, to give back
+   * to a chat page that loads again after it crashed or froze (`ChatSnapshot.unsent`).
+   */
+  keepUnsent(part: UnsentPart, json: string): void
   /**
    * Starts a turn, or queues the message while the agent is busy (`meta.queue`). Resolves
    * false only when it wasn't accepted (e.g. empty, or no project). `followUp` is the id of

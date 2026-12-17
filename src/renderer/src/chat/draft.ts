@@ -81,12 +81,13 @@ function dropOrphans(exists: (kind: PieceKind, id: string) => boolean) {
   })
 }
 
-/** A new draft holding `text`, with the caret at its end and no history. */
+/** A new draft holding `content`, with the caret at its end and no history. */
 export function createDraft(
-  text = '',
+  content: string | Node = '',
   exists: (kind: PieceKind, id: string) => boolean = () => true,
 ) {
-  const doc = schema.nodes.doc.create(null, paragraphs(text))
+  const doc =
+    typeof content === 'string' ? schema.nodes.doc.create(null, paragraphs(content)) : content
   return EditorState.create({
     doc,
     selection: Selection.atEnd(doc),

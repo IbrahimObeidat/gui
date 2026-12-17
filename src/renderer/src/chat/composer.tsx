@@ -160,6 +160,11 @@ export function Composer({
   const notice = useChat((s) => s.notice)
 
   useEffect(() => gui.onChatFocus(() => input.current?.focus()), [])
+  // The page has the keyboard and nothing in it does (it loaded again after it froze).
+  useEffect(() => {
+    if (document.hasFocus() && document.activeElement === document.body)
+      input.current?.focus({ preventScroll: true })
+  }, [])
   const previousRecordings = useRef(recordings.length)
   useEffect(() => {
     if (recordings.length > previousRecordings.current)

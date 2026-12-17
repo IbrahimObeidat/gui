@@ -101,6 +101,7 @@ import {
   type TabKind,
   type TabStatus,
   type TerminalId,
+  type UnsentPart,
   type UpdateOffer,
   type VariationAction,
   type Viewport,
@@ -682,6 +683,8 @@ export class ProjectTab implements ChatPanelOwner {
   private websiteClosedNote: string | null = null
   /** The turn last seen starting, so a new one is told from a permission card being answered */
   private runningTurn: string | null = null
+  /** The message being written in the chat page, for when it has to load again (`keepUnsent`) */
+  private readonly unsent: Partial<Record<UnsentPart, string>> = {}
   /**
    * The open canvas is in a git repo (canvas-git.ts): its menu offers Commit to Git. Known
    * once it's trusted and checked, as it opens and after each turn.
@@ -1181,7 +1184,12 @@ export class ProjectTab implements ChatPanelOwner {
     // A page that asks has just loaded: it starts from whether it's in sight now.
     const seen = this.panel.syncSeen()
     if (this.resources.chat)
-      return { ...this.resources.chat.snapshot(), float: this.panel.float(), seen }
+      return {
+        ...this.resources.chat.snapshot(),
+        float: this.panel.float(),
+        seen,
+        unsent: this.unsent,
+      }
     return {
       meta: {
         agentId: this.state.agentId,
@@ -5798,6 +5806,10 @@ export class ProjectTab implements ChatPanelOwner {
 
   chatDrafted(drafted: boolean) {
     this.panel.setDrafted(drafted)
+  }
+
+  keepUnsent(part: UnsentPart, json: string) {
+    this.unsent[part] = json
   }
 
   /** A press in the page (the board's, from the chrome): see `ChatPanel.pagePressed`. */
