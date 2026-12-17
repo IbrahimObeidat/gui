@@ -1,12 +1,16 @@
 import { expect, test } from 'bun:test'
 import {
+  doneNoticeText,
+  type FinishedTurn,
   type NoticeSink,
   type NoticeText,
   noticeText,
   shouldNotify,
+  shouldNotifyDone,
   type WaitingCard,
   WaitingNotice,
 } from '../src/main/waiting-notice'
+import type { GuiSound } from '../src/shared/sounds'
 
 const CARD: WaitingCard = {
   waiting: true,
@@ -16,8 +20,14 @@ const CARD: WaitingCard = {
   project: 'my-app',
 }
 
-function setup({ enabled = true, supported = true } = {}) {
+function setup({
+  enabled = true,
+  doneEnabled = true,
+  soundsEnabled = false,
+  supported = true,
+} = {}) {
   const shown: { text: NoticeText; closed: boolean; click: () => void; gone: () => void }[] = []
+  const sounds: GuiSound[] = []
   const sink: NoticeSink = {
     supported: () => supported,
     show(text, click, gone) {
@@ -26,15 +36,18 @@ function setup({ enabled = true, supported = true } = {}) {
       return { close: () => (entry.closed = true) }
     },
   }
-  const state = { enabled, clicks: 0 }
+  const state = { enabled, doneEnabled, soundsEnabled, clicks: 0 }
   const closing = new AbortController()
   const notice = new WaitingNotice({
     enabled: () => state.enabled,
+    doneEnabled: () => state.doneEnabled,
+    soundsEnabled: () => state.soundsEnabled,
+    playSound: (sound) => sounds.push(sound),
     signal: closing.signal,
     onClick: () => state.clicks++,
     sink,
   })
-  return { notice, shown, state, closing }
+  return { notice, shown, sounds, state, closing }
 }
 
 test('the rule: a card really waiting, starting a wait, nobody looking, on, supported', () => {
@@ -133,4 +146,85 @@ test('a notification the user dismissed is let go, and not closed again', () => 
   shown[0]?.gone()
   notice.settle(false)
   expect(shown[0]?.closed).toBe(false)
+})
+
+const DONE_TURN: FinishedTurn = {
+  status: 'done',
+  looking: false,
+  agent: 'Claude',
+  project: 'my-app',
+}
+
+test('finished-thread wording and rules cover done and error, never cancelled or looking', () => {
+  expect(doneNoticeText('Claude', 'my-app', 'done')).toEqual({
+    title: 'Claude finished',
+    body: 'my-app',
+  })
+  expect(doneNoticeText('Codex', 'site', 'error')).toEqual({
+    title: 'Codex stopped with an error',
+    body: 'site',
+  })
+  const yes = { status: 'done' as const, looking: false, enabled: true, supported: true }
+  expect(shouldNotifyDone(yes)).toBe(true)
+  expect(shouldNotifyDone({ ...yes, status: 'error' })).toBe(true)
+  expect(shouldNotifyDone({ ...yes, status: 'cancelled' })).toBe(false)
+  expect(shouldNotifyDone({ ...yes, looking: true })).toBe(false)
+  expect(shouldNotifyDone({ ...yes, enabled: false })).toBe(false)
+  expect(shouldNotifyDone({ ...yes, supported: false })).toBe(false)
+})
+
+test('finished threads notify when away, replace stale banners, clear on seen/close, and chime', () => {
+  const { notice, shown, sounds, state, closing } = setup({ soundsEnabled: true })
+
+  // Away from chat: notifies and plays done chime.
+  notice.turnFinished(DONE_TURN)
+  expect(shown.map((s) => s.text)).toEqual([{ title: 'Claude finished', body: 'my-app' }])
+  expect(sounds).toEqual(['done'])
+
+  // A second finished turn replaces the previous unclicked banner.
+  notice.turnFinished({ ...DONE_TURN, status: 'error' })
+  expect(shown[0]?.closed).toBe(true)
+  expect(shown[1]?.text).toEqual({ title: 'Claude stopped with an error', body: 'my-app' })
+  expect(sounds).toEqual(['done', 'error'])
+
+  // Clicking brings the user to the chat once; returning via seen() closes any open banner.
+  shown[1]?.click()
+  shown[1]?.click()
+  expect(state.clicks).toBe(1)
+
+  // Looking at chat: still plays the cute chime, without showing an OS banner.
+  notice.turnFinished({ ...DONE_TURN, looking: true })
+  expect(shown).toHaveLength(2)
+  expect(sounds).toEqual(['done', 'error', 'done'])
+
+  // Cancelled by the user: neither banner nor sound.
+  notice.turnFinished({ ...DONE_TURN, status: 'cancelled' })
+  expect(shown).toHaveLength(2)
+  expect(sounds).toEqual(['done', 'error', 'done'])
+
+  // seen() dismisses an active banner; abort closes it and blocks future notices/sounds.
+  notice.turnFinished(DONE_TURN)
+  expect(shown[2]?.closed).toBe(false)
+  notice.seen()
+  expect(shown[2]?.closed).toBe(true)
+
+  notice.turnFinished(DONE_TURN)
+  closing.abort()
+  expect(shown[3]?.closed).toBe(true)
+  notice.turnFinished(DONE_TURN)
+  expect(shown).toHaveLength(4)
+  expect(sounds).toEqual(['done', 'error', 'done', 'done', 'done'])
+})
+
+test('waiting cards chime once per wait when sounds are on, never on auto-approved or muted', () => {
+  const { notice, sounds, state } = setup({ soundsEnabled: true })
+  notice.cardWaiting({ ...CARD, waiting: false })
+  expect(sounds).toEqual([])
+  notice.cardWaiting(CARD)
+  notice.cardWaiting({ ...CARD, kind: 'question' })
+  expect(sounds).toEqual(['waiting'])
+  notice.settle(false)
+  state.soundsEnabled = false
+  notice.cardWaiting(CARD)
+  expect(sounds).toEqual(['waiting'])
 })

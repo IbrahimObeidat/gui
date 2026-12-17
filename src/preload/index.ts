@@ -263,6 +263,9 @@ const api: GuiApi = {
   setWhileWorking: send(Send.setWhileWorking),
   setKeepAwakeMode: send(Send.setKeepAwakeMode),
   setNotifyWhenWaiting: send(Send.setNotifyWhenWaiting),
+  setNotifyWhenDone: send(Send.setNotifyWhenDone),
+  setSoundEffects: send(Send.setSoundEffects),
+  onPlaySound: (cb) => subscribe(Events.playSound, cb),
   reportError: send(Send.reportError),
   saveCustomAgent: (originalName, entry) =>
     invokeOrThrow(Invoke.saveCustomAgent, originalName, entry),

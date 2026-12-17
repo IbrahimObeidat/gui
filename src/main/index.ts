@@ -183,8 +183,10 @@ import {
   setChatSidebarSide,
   setCrashReports,
   setDefaultAgent,
+  setNotifyWhenDone,
   setNotifyWhenWaiting,
   setShareUsage,
+  setSoundEffects,
   setWhileWorking,
   untrustProject,
   untrustRemoteOrigin,
@@ -1453,6 +1455,8 @@ function registerIpc() {
     if (isKeepAwakeMode(mode)) setKeepAwakeMode(mode)
   })
   onSettings(Send.setNotifyWhenWaiting, (on) => typeof on === 'boolean' && setNotifyWhenWaiting(on))
+  onSettings(Send.setNotifyWhenDone, (on) => typeof on === 'boolean' && setNotifyWhenDone(on))
+  onSettings(Send.setSoundEffects, (on) => typeof on === 'boolean' && setSoundEffects(on))
   onSettings(Send.openCustomAgentsFile, () => void openCustomAgents())
   ipcMain.on(Send.reportError, (event, error: unknown) => {
     if (!isAppContents(event.sender) || !error || typeof error !== 'object') return

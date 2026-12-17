@@ -1637,6 +1637,10 @@ export interface SettingsState {
   keepAwakeMode: KeepAwakeMode
   /** A system notification when an agent waits on the user away from its chat */
   notifyWhenWaiting: boolean
+  /** A system notification when an agent finishes a thread away from its chat */
+  notifyWhenDone: boolean
+  /** Soft synthesized chimes when an agent finishes, asks for input, or stops with an error */
+  soundEffects: boolean
   /** Agents outside Gui may use its tools (main/outside-agents.ts) */
   outsideAgents: OutsideAgentsState
   /** The `gui` shell command and open-in-gui agent skill (main/cli-install.ts) */

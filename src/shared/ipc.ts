@@ -5,6 +5,7 @@ import type { DevicePoint, DeviceRect } from './coords'
 import type { DeviceInput, PreviewTarget } from './device'
 import type { FindCommand, FindResult } from './find'
 import type { GitHubState } from './github'
+import type { GuiSound } from './sounds'
 import type { SymbolImages } from './symbols'
 import type { TooltipRequest } from './tooltip'
 import type {
@@ -244,6 +245,8 @@ export const Send = {
   setWhileWorking: 'settings:while-working',
   setKeepAwakeMode: 'settings:keep-awake-mode',
   setNotifyWhenWaiting: 'settings:notify-when-waiting',
+  setNotifyWhenDone: 'settings:notify-when-done',
+  setSoundEffects: 'settings:sound-effects',
   reportError: 'app:report-error',
   openCustomAgentsFile: 'settings:open-agents-file',
   newBoard: 'board:new',
@@ -319,6 +322,8 @@ export const Events = {
   account: 'account',
   /** Something for the board to do that a menu asked for (`BoardCommand`) */
   board: 'board',
+  /** Play one of Gui's synthesized chimes in the chrome renderer (`GuiSound`) */
+  playSound: 'sound:play',
 } as const
 
 /** What a menu in main asks the board to do: rename a frame or the canvas in place, zoom to fit. */
@@ -954,6 +959,12 @@ export interface GuiApi {
   setKeepAwakeMode(mode: KeepAwakeMode): void
   /** A system notification when an agent waits on the user away from its chat */
   setNotifyWhenWaiting(on: boolean): void
+  /** A system notification when an agent finishes a thread away from its chat */
+  setNotifyWhenDone(on: boolean): void
+  /** Soft synthesized chimes for finished threads, waiting prompts, and errors */
+  setSoundEffects(on: boolean): void
+  /** Main wants a synthesized chime played in this window's chrome */
+  onPlaySound(cb: (sound: GuiSound) => void): Unsubscribe
   /** Agents outside Gui may use its tools; resolves once it listens (or failed to: see Settings) */
   setOutsideAgents(on: boolean): Promise<void>
   /** Opt-in: allow this machine's detected Tailscale DNS name on the outside MCP server */

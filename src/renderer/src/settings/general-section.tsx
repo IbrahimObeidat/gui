@@ -1,13 +1,26 @@
+import { useState } from 'react'
 import { YOUR_COMPUTER_SENTENCE } from '../../../shared/platform'
 import { shortcutText } from '../../../shared/shortcuts'
+import { GUI_SOUNDS, type GuiSound } from '../../../shared/sounds'
 import type { KeepAwakeMode, SettingsState, WhileWorking } from '../../../shared/types'
+import { Button } from '../components/ui/button'
 import { SegmentedControl, SegmentedControlItem } from '../components/ui/segmented-control'
 import { Switch } from '../components/ui/switch'
 import { gui } from '../lib/api'
+import { Play } from '../lib/icons'
+import { playGuiSound } from '../lib/sounds'
 import { List, ListItem } from '../lib/surface'
 import { SettingsGroup } from './settings-group'
 
-const NOTIFY_LABEL = 'Notify me when an agent is waiting for me'
+const NOTIFY_DONE_LABEL = 'Notify me when an agent finishes'
+const NOTIFY_WAITING_LABEL = 'Notify me when an agent is waiting for me'
+const SOUND_EFFECTS_LABEL = 'Play sounds'
+
+const SOUND_LABELS: Record<GuiSound, string> = {
+  done: 'Finished',
+  waiting: 'Needs input',
+  error: 'Error',
+}
 
 const KEEP_AWAKE_SEGMENTS: readonly { value: KeepAwakeMode; label: string }[] = [
   { value: 'off', label: 'Off' },
@@ -28,9 +41,16 @@ const WHILE_WORKING_OPTIONS: readonly { value: WhileWorking; label: string }[] =
   { value: 'steer', label: 'Steer' },
 ]
 
-/** Settings → General: app-wide chat layout, message queuing, notifications, and power behavior. */
+/** Settings → General: app-wide chat layout, message queuing, notifications, sounds, and power behavior. */
 export function GeneralSection({ settings }: { settings: SettingsState }) {
   const position = settings.chatSidebar ? settings.chatSidebarSide : 'floating'
+  const [previewIndex, setPreviewIndex] = useState(0)
+
+  const previewSound = () => {
+    const sound = GUI_SOUNDS[previewIndex % GUI_SOUNDS.length] ?? 'done'
+    playGuiSound(sound, { force: true })
+    setPreviewIndex((i) => (i + 1) % GUI_SOUNDS.length)
+  }
 
   return (
     <>
@@ -78,16 +98,59 @@ export function GeneralSection({ settings }: { settings: SettingsState }) {
               </SegmentedControl>
             }
           />
+        </List>
+      </SettingsGroup>
+
+      <SettingsGroup heading="Notifications">
+        <List>
           <ListItem
-            heading={<label htmlFor="notify-when-waiting">{NOTIFY_LABEL}</label>}
+            heading={<label htmlFor="notify-when-done">{NOTIFY_DONE_LABEL}</label>}
+            detail="When you’re not looking at its chat."
+            trailing={
+              <Switch
+                id="notify-when-done"
+                aria-label={NOTIFY_DONE_LABEL}
+                checked={settings.notifyWhenDone}
+                onCheckedChange={(on) => gui.setNotifyWhenDone(on)}
+              />
+            }
+          />
+          <ListItem
+            heading={<label htmlFor="notify-when-waiting">{NOTIFY_WAITING_LABEL}</label>}
             detail="When you’re not looking at its chat."
             trailing={
               <Switch
                 id="notify-when-waiting"
-                aria-label={NOTIFY_LABEL}
+                aria-label={NOTIFY_WAITING_LABEL}
                 checked={settings.notifyWhenWaiting}
                 onCheckedChange={(on) => gui.setNotifyWhenWaiting(on)}
               />
+            }
+          />
+          <ListItem
+            heading={<label htmlFor="sound-effects">{SOUND_EFFECTS_LABEL}</label>}
+            detail="Soft chimes when an agent finishes, asks for input, or hits an error."
+            trailing={
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={Play}
+                  title={`Preview sound (${SOUND_LABELS[GUI_SOUNDS[previewIndex % GUI_SOUNDS.length] ?? 'done']})`}
+                  onClick={previewSound}
+                >
+                  Preview
+                </Button>
+                <Switch
+                  id="sound-effects"
+                  aria-label={SOUND_EFFECTS_LABEL}
+                  checked={settings.soundEffects}
+                  onCheckedChange={(on) => {
+                    gui.setSoundEffects(on)
+                    if (on) playGuiSound('done', { force: true })
+                  }}
+                />
+              </div>
             }
           />
         </List>

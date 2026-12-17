@@ -62,6 +62,7 @@ import { placeFrame, RULER_SIZE } from '../shared/layout'
 import { REVEAL_IN_FILES, THIS_COMPUTER, YOUR_COMPUTER } from '../shared/platform'
 import { PreviewText } from '../shared/preview-text'
 import { SHORTCUTS } from '../shared/shortcuts'
+import type { GuiSound } from '../shared/sounds'
 import { replyRunning } from '../shared/stop-question'
 import type { TooltipRequest } from '../shared/tooltip'
 import {
@@ -101,6 +102,7 @@ import {
   type TabKind,
   type TabStatus,
   type TerminalId,
+  type Turn,
   type UnsentPart,
   type UpdateOffer,
   type VariationAction,
@@ -246,7 +248,7 @@ import {
 import { currentOffer, updateOffer } from './updates'
 import { Variations } from './variations'
 import { placePreview, ViewportEmulation, type Zoom, zoomed } from './viewport'
-import { WaitingNotice } from './waiting-notice'
+import { recordTestSound, WaitingNotice } from './waiting-notice'
 import { isPublicWebsite, LOCAL_ADDRESS } from './web-session'
 import { Website, type WebsiteHooks } from './website'
 import { focusWindow, showWindow } from './window-presentation'
@@ -681,6 +683,8 @@ export class ProjectTab implements ChatPanelOwner {
    * app), for its next page tool to say once, rather than act on the app unawares.
    */
   private websiteClosedNote: string | null = null
+  /** Dismisses any stale thread-finished banner once the user returns to this tab's chat. */
+  private noticeSeen: (() => void) | null = null
   /** The turn last seen starting, so a new one is told from a permission card being answered */
   private runningTurn: string | null = null
   /** The message being written in the chat page, for when it has to load again (`keepUnsent`) */
@@ -1073,6 +1077,7 @@ export class ProjectTab implements ChatPanelOwner {
     // A permission card that came up in the background is what the user switched here for
     // (in a focused window: focusing the chat would raise it).
     if (this.resources.chat?.awaitingPermission && this.host.win.isFocused()) this.panel.focusChat()
+    if (this.panel.looking) this.noticeSeen?.()
     void this.refreshBranch()
     this.listenToChrome()
   }
@@ -1152,6 +1157,7 @@ export class ProjectTab implements ChatPanelOwner {
   /** Its window was minimized, hidden or shown again: the chat page hears if it's in sight. */
   windowShownChanged() {
     this.panel.syncSeen()
+    if (this.panel.looking) this.noticeSeen?.()
   }
 
   getState() {
@@ -2264,16 +2270,29 @@ export class ProjectTab implements ChatPanelOwner {
   }
 
   /**
-   * The system notification for a card waiting on the user while nobody looks at this chat
-   * (waiting-notice.ts), for this opening only: a click once it closed or reopened does nothing.
+   * System notifications and chimes for cards waiting on the user and finished threads
+   * (waiting-notice.ts), for this opening only: clicks once closed or reopened do nothing.
    */
   private waitingNotice(chat: ChatController, root: string, resources: ProjectResources) {
     const generation = resources.generation
+    const projectName = () => this.state.board?.name ?? basename(root)
     const notice = new WaitingNotice({
       enabled: () => getPrefs().notifyWhenWaiting,
+      doneEnabled: () => getPrefs().notifyWhenDone,
+      soundsEnabled: () => getPrefs().soundEffects,
+      playSound: (sound) => this.playSound(sound),
       signal: resources.signal,
       onClick: () => resources.ifCurrent(generation, () => this.showWaitingCard()),
     })
+    const seen = () => notice.seen()
+    this.noticeSeen = seen
+    resources.signal.addEventListener(
+      'abort',
+      () => {
+        if (this.noticeSeen === seen) this.noticeSeen = null
+      },
+      { once: true },
+    )
     return {
       cardWaiting: () =>
         notice.cardWaiting({
@@ -2281,10 +2300,25 @@ export class ProjectTab implements ChatPanelOwner {
           looking: this.panel.looking,
           kind: chat.oldestPermission()?.item.toolKind === QUESTION_KIND ? 'question' : 'approval',
           agent: agentName(chat.meta.agentId),
-          project: basename(root),
+          project: projectName(),
         }),
+      turnFinished: (turn: Turn) =>
+        notice.turnFinished({
+          status: turn.status === 'error' ? 'error' : turn.status === 'done' ? 'done' : 'cancelled',
+          looking: this.panel.looking,
+          agent: agentName(chat.meta.agentId),
+          project: projectName(),
+        }),
+      seen,
       settle: () => notice.settle(chat.awaitingPermission),
     }
+  }
+
+  /** Plays one of Gui's synthesized chimes in this window's chrome (or records it in e2e tests). */
+  private playSound(sound: GuiSound) {
+    if (recordTestSound(sound)) return
+    const { win } = this.host
+    if (!this.disposed && !win.isDestroyed()) win.webContents.send(Events.playSound, sound)
   }
 
   /** The waiting notification was clicked: as if the user switched to this tab's card. */
@@ -2299,7 +2333,15 @@ export class ProjectTab implements ChatPanelOwner {
   }
 
   /** What the tab does as its chat changes, turns run and permission cards come up. */
-  private bindChat(chat: ChatController, waiting: { cardWaiting(): void; settle(): void }) {
+  private bindChat(
+    chat: ChatController,
+    waiting: {
+      cardWaiting(): void
+      turnFinished(turn: Turn): void
+      seen(): void
+      settle(): void
+    },
+  ) {
     chat.on('meta', (meta) => {
       this.sendChat(Events.chatMeta, meta)
       this.onSelection(meta.selection)
@@ -2310,7 +2352,10 @@ export class ProjectTab implements ChatPanelOwner {
     chat.on('turnUpdate', (update) => this.sendChat(Events.chatTurn, update))
     chat.on('turn', (turn) => {
       // The edited element's highlight would otherwise sit in the next turn's screenshots.
-      if (turn.status === 'running') this.cancelRehighlight()
+      if (turn.status === 'running') {
+        this.cancelRehighlight()
+        waiting.seen()
+      }
       // Each message starts on the user's app: a website the agent opened before closes, and
       // its session is cleared, before this turn's agent can act on it.
       if (turn.status === 'running' && turn.id !== this.runningTurn) {
@@ -2340,6 +2385,7 @@ export class ProjectTab implements ChatPanelOwner {
     })
     chat.on('reset', (snapshot) => {
       waiting.settle()
+      waiting.seen()
       this.sendChat(Events.chatReset, snapshot)
       this.variations.clear()
       // A chat opened from the archive shows; a new one has nothing to show yet, so the
@@ -2359,6 +2405,9 @@ export class ProjectTab implements ChatPanelOwner {
       waiting.cardWaiting()
       this.panel.onAttention()
       this.host.tabChanged(this, false)
+    })
+    chat.on('threadIdle', (turn) => {
+      waiting.turnFinished(turn)
     })
     chat.on('turnEnd', (turn) => {
       // The reply stays in view until the user goes back to their app.

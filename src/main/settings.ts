@@ -141,6 +141,8 @@ async function buildState(): Promise<SettingsState> {
     whileWorking: prefs.whileWorking,
     keepAwakeMode: prefs.keepAwakeMode,
     notifyWhenWaiting: prefs.notifyWhenWaiting,
+    notifyWhenDone: prefs.notifyWhenDone,
+    soundEffects: prefs.soundEffects,
     outsideAgents: outsideAgentsState(),
     cli,
   }
@@ -200,6 +202,14 @@ export function setWhileWorking(whileWorking: WhileWorking) {
 /** Cards from now on follow it; a notification already showing stays until its wait ends. */
 export function setNotifyWhenWaiting(on: boolean) {
   setPrefs({ notifyWhenWaiting: on })
+}
+
+export function setNotifyWhenDone(on: boolean) {
+  setPrefs({ notifyWhenDone: on })
+}
+
+export function setSoundEffects(on: boolean) {
+  setPrefs({ soundEffects: on })
 }
 
 export async function saveCustom(originalName: string | null, entry: CustomAgentEntry) {

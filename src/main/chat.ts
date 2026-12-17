@@ -140,6 +140,8 @@ interface ChatEvents {
   attention: []
   /** A turn finished in the current session. */
   turnEnd: [turn: Turn]
+  /** The thread came to rest after `turnEnd` with no queued turn starting immediately after. */
+  threadIdle: [turn: Turn]
   /** A turn that asked the agent to get the app running has ended (after `turnEnd`) */
   startupFixEnd: [turn: Turn]
 }
@@ -2097,6 +2099,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
         else if (this.meta.queue.length > 0) {
           this.patchMeta({ queuePaused: true, queuePauseReason: pause })
         }
+        if (!this.active && !this.steering.size) this.emit('threadIdle', record.turn)
       }
     }
   }

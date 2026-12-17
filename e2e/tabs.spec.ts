@@ -520,6 +520,13 @@ function recordedNotices() {
   return (store.guiE2eNotices ?? []).map(({ title, body, closed }) => ({ title, body, closed }))
 }
 
+/** Runs in main: the synthesized chimes Gui would have played (waiting-notice.ts). */
+function recordedSounds() {
+  type Sound = { sound: string }
+  const store = globalThis as unknown as { guiE2eSounds?: Sound[] }
+  return (store.guiE2eSounds ?? []).map(({ sound }) => sound)
+}
+
 test('a card waiting in a background tab notifies once per wait, unless switched off', async ({
   launch,
 }) => {
@@ -533,7 +540,7 @@ test('a card waiting in a background tab notifies once per wait, unless switched
       (item) => item.kind === 'permission' && !item.resolved,
     )
 
-  // Another tab in front: two cards come up in the first one's reply, one notification.
+  // Another tab in front: two cards come up in the first one's reply, one notification and chime.
   await session.chrome.evaluate(() => window.gui.newTab())
   await waitFor(async () => (await tabsOf(session)).length === 2, 'a second tab')
   expect(await session.chat.evaluate(() => window.gui.send('TABS-TWICE'))).toBe(true)
@@ -542,6 +549,7 @@ test('a card waiting in a background tab notifies once per wait, unless switched
   expect(await session.app.evaluate(recordedNotices)).toEqual([
     { title: 'Tabs is waiting for your OK', body: project, closed: false },
   ])
+  expect(await session.app.evaluate(recordedSounds)).toEqual(['waiting'])
 
   // Clicking it shows the tab with the cards.
   await session.app.evaluate(() => {
@@ -553,7 +561,7 @@ test('a card waiting in a background tab notifies once per wait, unless switched
     'the waiting tab in front',
   )
 
-  // Answered, the wait is over; it showed once.
+  // Answered, the wait is over and the thread finishes (recording its finished notice & chime).
   const turn = (await turnsIn(session.chat)).at(-1)
   if (!turn) throw new Error('The turn is gone')
   for (const card of await cards()) {
@@ -563,9 +571,12 @@ test('a card waiting in a background tab notifies once per wait, unless switched
     )
   }
   await tabStatus(session, first.activeTab, 'idle')
-  expect(await session.app.evaluate(recordedNotices)).toHaveLength(1)
+  expect(
+    (await session.app.evaluate(recordedNotices)).filter((n) => n.title.includes('waiting')),
+  ).toHaveLength(1)
+  expect(await session.app.evaluate(recordedSounds)).toEqual(['waiting', 'done'])
 
-  // Switched off in Settings, the next wait shows nothing.
+  // Switched off in Settings, the next wait shows nothing and plays no sound when muted.
   await session.chrome.evaluate(() => window.gui.openSettings('general'))
   const settings = await waitFor(
     () =>
@@ -576,8 +587,13 @@ test('a card waiting in a background tab notifies once per wait, unless switched
     'the Settings window',
   )
   await settings.waitForFunction(() => 'gui' in window)
+  const doneToggle = settings.getByRole('switch', { name: 'Notify me when an agent finishes' })
   const toggle = settings.getByRole('switch', { name: 'Notify me when an agent is waiting for me' })
+  const soundToggle = settings.getByRole('switch', { name: 'Play sounds' })
+  await expect(doneToggle).toBeChecked()
   await expect(toggle).toBeChecked()
+  await expect(soundToggle).toBeChecked()
+  await expect(settings.getByRole('button', { name: 'Preview', exact: true })).toBeVisible()
   if (process.env.GUI_E2E_SHOTS === '1') {
     await toggle.scrollIntoViewIfNeeded()
     await settings.screenshot({ path: test.info().outputPath('notify-setting.png') })
@@ -585,7 +601,7 @@ test('a card waiting in a background tab notifies once per wait, unless switched
   await toggle.click()
   await waitFor(
     async () => !(await settings.evaluate(() => window.gui.getSettings())).notifyWhenWaiting,
-    'the setting off',
+    'the waiting setting off',
   )
   const others = (await tabsOf(session)).find((tab) => tab.id !== first.activeTab)
   if (!others) throw new Error('The second tab is gone')
@@ -593,7 +609,68 @@ test('a card waiting in a background tab notifies once per wait, unless switched
   expect(await session.chat.evaluate(() => window.gui.send('TABS-ASK'))).toBe(true)
   await waitFor(async () => (await cards()).length === 1, 'the next permission card')
   await tabStatus(session, first.activeTab, 'attention')
+  expect(
+    (await session.app.evaluate(recordedNotices)).filter((n) => n.title.includes('waiting')),
+  ).toHaveLength(1)
+})
+
+test('a finished thread in a background tab notifies and chimes, unless switched off', async ({
+  launch,
+}) => {
+  const session = await launch({ fixture: 'vite' })
+  const first = await session.waitForPreview()
+  await useTabsAgent(session)
+  const project = basename(session.fixture.root)
+
+  // Move to a second tab while the first tab finishes its reply.
+  await session.chrome.evaluate(() => window.gui.newTab())
+  await waitFor(async () => (await tabsOf(session)).length === 2, 'a second tab')
+  expect(await session.chat.evaluate(() => window.gui.send('TABS-WORK'))).toBe(true)
+  await tabStatus(session, first.activeTab, 'working')
+  await tabStatus(session, first.activeTab, 'idle')
+
+  expect(await session.app.evaluate(recordedNotices)).toEqual([
+    { title: 'Tabs finished', body: project, closed: false },
+  ])
+  expect(await session.app.evaluate(recordedSounds)).toEqual(['done'])
+
+  // Clicking the finished notification brings the finished tab back in front.
+  await session.app.evaluate(() => {
+    const store = globalThis as unknown as { guiE2eNotices?: { click: () => void }[] }
+    store.guiE2eNotices?.[0]?.click()
+  })
+  await waitFor(
+    async () => (await session.state()).activeTab === first.activeTab,
+    'the finished tab in front',
+  )
+
+  // Turn off finished notifications and sounds in Settings: next reply is quiet.
+  await session.chrome.evaluate(() => window.gui.openSettings('general'))
+  const settings = await waitFor(
+    () =>
+      session.app
+        .context()
+        .pages()
+        .find((page) => page.url().endsWith('/settings.html')),
+    'the Settings window',
+  )
+  await settings.waitForFunction(() => 'gui' in window)
+  await settings.getByRole('switch', { name: 'Notify me when an agent finishes' }).click()
+  await settings.getByRole('switch', { name: 'Play sounds' }).click()
+  await waitFor(async () => {
+    const s = await settings.evaluate(() => window.gui.getSettings())
+    return !s.notifyWhenDone && !s.soundEffects
+  }, 'done notifications and sounds off')
+
+  const others = (await tabsOf(session)).find((tab) => tab.id !== first.activeTab)
+  if (!others) throw new Error('The second tab is gone')
+  await session.chrome.evaluate((id) => window.gui.selectTab(id), others.id)
+  expect(await session.chat.evaluate(() => window.gui.send('TABS-WORK'))).toBe(true)
+  await tabStatus(session, first.activeTab, 'working')
+  await tabStatus(session, first.activeTab, 'idle')
+
   expect(await session.app.evaluate(recordedNotices)).toHaveLength(1)
+  expect(await session.app.evaluate(recordedSounds)).toEqual(['done'])
 })
 
 test('a chat nobody can see rests, and is right the moment it is seen again', async ({

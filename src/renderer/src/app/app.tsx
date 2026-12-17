@@ -3,6 +3,7 @@ import { FOCUS_BAR_HEIGHT, TOOLBAR_HEIGHT } from '../../../shared/layout'
 import type { WindowState } from '../../../shared/types'
 import { gui } from '../lib/api'
 import { cn } from '../lib/cn'
+import { playGuiSound } from '../lib/sounds'
 import { useWindowTooltips } from '../lib/tooltips'
 import { Button } from '../lib/ui'
 import { useWindowState } from '../lib/use-window-state'
@@ -43,6 +44,7 @@ export function App() {
       }),
     [],
   )
+  useEffect(() => gui.onPlaySound((sound) => playGuiSound(sound)), [])
   // ⇧R shows or hides the rulers (app/rulers.tsx); in the page, its preload hears it. Never
   // from a field that takes typing: a capital R there types.
   useEffect(() => {

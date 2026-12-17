@@ -1,10 +1,14 @@
 import { app, Notification } from 'electron'
+import type { GuiSound } from '../shared/sounds'
 
 /**
  * What a waiting card asks: the agent's own question, or anything else that needs the user's
  * OK (a permission, Claude's plan).
  */
 export type WaitKind = 'question' | 'approval'
+
+/** How a finished thread came to rest when it may notify. */
+export type DoneKind = 'done' | 'error'
 
 /** What the system notification says. Only Gui's own words: nothing the agent or page wrote. */
 export interface NoticeText {
@@ -31,6 +35,13 @@ export function noticeText(agent: string, project: string, kind: WaitKind): Noti
   }
 }
 
+export function doneNoticeText(agent: string, project: string, status: DoneKind): NoticeText {
+  return {
+    title: status === 'error' ? `${agent} stopped with an error` : `${agent} finished`,
+    body: project,
+  }
+}
+
 /**
  * Whether a card that just came up notifies: it really waits on the user (Gui didn't answer it
  * itself), it starts a wait (the first card since the user last had none to answer), nobody is
@@ -46,6 +57,29 @@ export function shouldNotify(card: {
   return card.waiting && card.newWait && !card.looking && card.enabled && card.supported
 }
 
+/**
+ * Whether a finished thread notifies: it finished or stopped with an error (not cancelled by the
+ * user), nobody is looking at its chat, the setting is on, and the system shows notifications.
+ */
+export function shouldNotifyDone(turn: {
+  status: DoneKind | 'cancelled'
+  looking: boolean
+  enabled: boolean
+  supported: boolean
+}): turn is {
+  status: DoneKind
+  looking: false
+  enabled: true
+  supported: true
+} {
+  return (
+    (turn.status === 'done' || turn.status === 'error') &&
+    !turn.looking &&
+    turn.enabled &&
+    turn.supported
+  )
+}
+
 export interface WaitingCard {
   /** A card is waiting on the user now (ChatController.awaitingPermission) */
   waiting: boolean
@@ -56,27 +90,40 @@ export interface WaitingCard {
   project: string
 }
 
+export interface FinishedTurn {
+  status: DoneKind | 'cancelled'
+  looking: boolean
+  agent: string
+  project: string
+}
+
 /**
- * One chat's waits on the user, and the one notification each may show (see `shouldNotify`).
+ * One chat's waits and finished-thread notices (plus cute chimes).
  * It lives as long as one opening of a project: once `signal` aborts (the project closed or
- * reopened), it shows nothing more, closes what it showed, and ignores a click on it. The
- * notification is held while it shows, so it isn't collected with its click handler.
+ * reopened), it shows nothing more, closes what it showed, and ignores clicks on it. Active
+ * notifications are held while shown so they aren't collected with their click handlers.
  */
 export class WaitingNotice {
   private inWait = false
   private shown: ShownNotice | null = null
+  private doneShown: ShownNotice | null = null
 
   constructor(
     private readonly options: {
       enabled: () => boolean
+      doneEnabled?: () => boolean
+      soundsEnabled?: () => boolean
+      playSound?: (sound: GuiSound) => void
       /** Aborts when the opening ends (ProjectResources.signal) */
       signal: AbortSignal
-      /** The notification was clicked while its wait was still on */
+      /** The notification was clicked while still active */
       onClick: () => void
+      /** Optional separate click handler for finished-thread notifications (defaults to `onClick`) */
+      onDoneClick?: () => void
       sink?: NoticeSink
     },
   ) {
-    options.signal.addEventListener('abort', () => this.end(), { once: true })
+    options.signal.addEventListener('abort', () => this.dispose(), { once: true })
   }
 
   private get sink() {
@@ -88,6 +135,9 @@ export class WaitingNotice {
     if (this.options.signal.aborted) return
     const newWait = !this.inWait
     if (card.waiting) this.inWait = true
+    if (card.waiting && newWait && this.options.soundsEnabled?.()) {
+      this.options.playSound?.('waiting')
+    }
     const notify = shouldNotify({
       waiting: card.waiting,
       newWait,
@@ -110,19 +160,69 @@ export class WaitingNotice {
     this.shown = shown
   }
 
-  /** The chat changed: once nothing waits, the wait is over and its notification goes. */
-  settle(waiting: boolean) {
-    if (!waiting) this.end()
+  /** The thread came to rest with no further queued turn running (`ChatController`'s `threadIdle`). */
+  turnFinished(turn: FinishedTurn) {
+    if (this.options.signal.aborted) return
+    if (turn.status === 'cancelled') return
+    if (this.options.soundsEnabled?.()) {
+      this.options.playSound?.(turn.status === 'error' ? 'error' : 'done')
+    }
+    const notify = shouldNotifyDone({
+      status: turn.status,
+      looking: turn.looking,
+      enabled: this.options.doneEnabled?.() ?? false,
+      supported: this.sink.supported(),
+    })
+    if (!notify) return
+    // Replace any older unclicked finished banner for this same tab.
+    this.clearDone()
+    const shown = this.sink.show(
+      doneNoticeText(turn.agent, turn.project, turn.status),
+      () => {
+        if (this.doneShown !== shown || this.options.signal.aborted) return
+        this.releaseDone()
+        ;(this.options.onDoneClick ?? this.options.onClick)()
+      },
+      () => {
+        if (this.doneShown === shown) this.doneShown = null
+      },
+    )
+    this.doneShown = shown
   }
 
-  private end() {
+  /** The user is back on this chat or started a new turn: dismiss any stale finished banner. */
+  seen() {
+    this.clearDone()
+  }
+
+  /** The chat changed: once nothing waits, the wait is over and its notification goes. */
+  settle(waiting: boolean) {
+    if (!waiting) this.endWait()
+  }
+
+  private endWait() {
     this.inWait = false
     this.release()?.close()
+  }
+
+  private clearDone() {
+    this.releaseDone()?.close()
+  }
+
+  private dispose() {
+    this.endWait()
+    this.clearDone()
   }
 
   private release() {
     const shown = this.shown
     this.shown = null
+    return shown
+  }
+
+  private releaseDone() {
+    const shown = this.doneShown
+    this.doneShown = null
     return shown
   }
 }
@@ -133,12 +233,26 @@ interface RecordedNotice extends NoticeText {
   click: () => void
 }
 
+/** A record of chimes Gui would have played, for e2e tests (`guiE2eSounds`). */
+export interface RecordedSound {
+  sound: GuiSound
+  at: number
+}
+
 /**
- * Under the e2e tests (an unpackaged build with GUI_E2E_BACKGROUND=1) nothing real shows: each
- * notification is recorded on `globalThis.guiE2eNotices` instead, with a `click` to act as the
- * user's.
+ * Under the e2e tests (an unpackaged build with GUI_E2E_BACKGROUND=1) nothing real shows or
+ * plays: notifications and sounds are recorded on `globalThis` instead.
  */
 const recording = !app.isPackaged && process.env.GUI_E2E_BACKGROUND === '1'
+
+/** Records a sound under e2e tests; returns true if recorded (so real playback should be skipped). */
+export function recordTestSound(sound: GuiSound): boolean {
+  if (!recording) return false
+  const store = globalThis as { guiE2eSounds?: RecordedSound[] }
+  store.guiE2eSounds ??= []
+  store.guiE2eSounds.push({ sound, at: Date.now() })
+  return true
+}
 
 const recordedNotices: NoticeSink = {
   supported: () => true,
@@ -159,7 +273,8 @@ const recordedNotices: NoticeSink = {
 const systemNotices: NoticeSink = {
   supported: () => Notification.isSupported(),
   show(text, onClick, onGone) {
-    const notification = new Notification({ title: text.title, body: text.body })
+    // Silent so OS notification dings never clash with Gui's own chimes (or break mute).
+    const notification = new Notification({ title: text.title, body: text.body, silent: true })
     let gone = false
     const forget = () => {
       if (gone) return

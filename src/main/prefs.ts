@@ -84,6 +84,10 @@ export interface Prefs {
   commitAfterTurn: string[]
   /** A system notification when a card waits on the user away from its chat (waiting-notice.ts) */
   notifyWhenWaiting: boolean
+  /** A system notification when an agent finishes a thread away from its chat (waiting-notice.ts) */
+  notifyWhenDone: boolean
+  /** Soft synthesized chimes when an agent finishes, asks for input, or stops with an error */
+  soundEffects: boolean
   /**
    * The version Gui last quit to install while nobody was using it (updates.ts). A Gui that
    * isn't on it doesn't quit for it again; cleared once it no longer applies.
@@ -122,6 +126,8 @@ const DEFAULTS: Prefs = {
   canvasFolder: null,
   commitAfterTurn: [],
   notifyWhenWaiting: true,
+  notifyWhenDone: true,
+  soundEffects: true,
   idleQuitFor: null,
   moveDeclined: false,
 }
@@ -295,6 +301,12 @@ export function getPrefs(): Prefs {
         typeof parsed.notifyWhenWaiting === 'boolean'
           ? parsed.notifyWhenWaiting
           : DEFAULTS.notifyWhenWaiting,
+      notifyWhenDone:
+        typeof parsed.notifyWhenDone === 'boolean'
+          ? parsed.notifyWhenDone
+          : DEFAULTS.notifyWhenDone,
+      soundEffects:
+        typeof parsed.soundEffects === 'boolean' ? parsed.soundEffects : DEFAULTS.soundEffects,
       idleQuitFor: typeof parsed.idleQuitFor === 'string' ? parsed.idleQuitFor : null,
       moveDeclined: parsed.moveDeclined === true,
     }
