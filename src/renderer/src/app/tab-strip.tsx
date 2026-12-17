@@ -1,6 +1,7 @@
 import { type PointerEvent, useLayoutEffect, useRef, useState } from 'react'
 import { TAB_ROW_HEIGHT } from '../../../shared/layout'
 import { Spring } from '../../../shared/motion'
+import { IS_MAC } from '../../../shared/platform'
 import type { TabInfo, TabStatus, WindowState } from '../../../shared/types'
 import { gui } from '../lib/api'
 import { cn } from '../lib/cn'
@@ -220,7 +221,9 @@ export function TabStrip({ state }: { state: WindowState }) {
   }
 
   const onPointerDown = (event: PointerEvent<HTMLButtonElement>, id: string) => {
-    if (event.button !== 0) return
+    // ⌃-click is a Mac's right-click: like one, it only opens the tab's menu, which takes the
+    // release, so it neither chooses the tab nor drags it.
+    if (event.button !== 0 || (IS_MAC && event.ctrlKey)) return
     // Like a browser, a tab is chosen as it's pressed.
     select(id)
     // Their slots, not where they're drawn: some may still be sliding.
@@ -243,6 +246,14 @@ export function TabStrip({ state }: { state: WindowState }) {
   const onPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
     const current = press.current
     if (!current || current.pointerId !== event.pointerId) return
+    // The button came up where the strip didn't hear it (another app had the pointer): the
+    // press is over. The tab lets go of the pointer too, or the next click would come to it.
+    if ((event.buttons & 1) === 0) {
+      onPointerEnd(event, false)
+      if (event.currentTarget.hasPointerCapture(event.pointerId))
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      return
+    }
     current.path = [...current.path, { x: event.clientX, t: event.timeStamp }].filter(
       (sample) => event.timeStamp - sample.t <= VELOCITY_WINDOW * 2,
     )
