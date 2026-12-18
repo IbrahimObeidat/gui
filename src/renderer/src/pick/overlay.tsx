@@ -5,8 +5,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import { MAX_PICK_NOTE_CHARS } from '../../../shared/bounded'
-import { acceleratorKeys } from '../../../shared/shortcuts'
 import type {
   GuideOverlay,
   PickOverlayState,
@@ -16,9 +14,9 @@ import type {
 } from '../../../shared/types'
 import { gui } from '../lib/api'
 import { cn } from '../lib/cn'
-import { ChevronLeft, ChevronRight, Trash2, X } from '../lib/icons'
+import { ChevronLeft, ChevronRight, X } from '../lib/icons'
 import { trackDrag } from '../lib/pointer-drag'
-import { Button, Counter, IconButton, Kbd, Keys } from '../lib/ui'
+import { Button, IconButton, Kbd } from '../lib/ui'
 import {
   AreaLabel,
   DRAG_THRESHOLD,
@@ -31,13 +29,10 @@ import {
   rectBetween,
 } from './area'
 import { measureSpacing, type SpacingMeasurement, sameBox } from './measure'
+import { noteFieldMode, PickNoteField } from './note-field'
 
 /** A double-click's second click, until main says the system's interval (picker.ts) */
 const SECOND_CLICK_MS = 400
-
-const ENTER_KEY = acceleratorKeys('Enter')
-const SHIFT_ENTER_KEY = acceleratorKeys('Shift+Enter')
-const ESCAPE_KEY = acceleratorKeys('Escape')
 
 const IDLE: PickOverlayState = {
   mode: 'idle',
@@ -53,8 +48,9 @@ const IDLE: PickOverlayState = {
  * under the pointer with its name and size, what's been picked (numbered as the message box
  * numbers its markers), and an area being dragged out. A click picks the element, or drops it
  * when it's picked already; a drag picks the area as a screenshot; picking goes on after
- * either. A double-click on text edits it in place, in the page. The wheel scrolls the page
- * underneath; Esc ends picking.
+ * either, and a new pick opens its field (note-field.tsx): a comment for the tab's chat, or a
+ * note for an outside agent. A double-click on text edits it in place, in the page. The wheel
+ * scrolls the page underneath; Esc ends picking.
  */
 export function PickOverlay() {
   const [state, setState] = useState<PickOverlayState>(IDLE)
@@ -66,6 +62,8 @@ export function PickOverlay() {
   editingRef.current = { id: editingId, draft }
   const seenPromptSeq = useRef(0)
   const sentNoteEditing = useRef(false)
+  /** A comment on its way into the chat: Return again doesn't send it twice */
+  const sendingComment = useRef(false)
   const press = useRef<{ start: Point; dragging: boolean; second: boolean } | null>(null)
   /**
    * Where a click last picked, and when: a second click there within the double-click
@@ -110,8 +108,9 @@ export function PickOverlay() {
     })
   }
 
-  // Auto-open the inline note popover when main signals a newly landed pick (remote tabs).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: hover only writes to a ref and schedules an IPC call.
+  // Open the field when main signals a newly landed pick. Where the tab has a chat, a click
+  // still goes on to pick with it open, so a quick second click is still a double-click.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: hover only writes to a ref and schedules an IPC call; state.chat is read as it is then.
   useEffect(() => {
     if (state.mode !== 'pick') return
     const prompt = state.notePrompt
@@ -119,7 +118,7 @@ export function PickOverlay() {
     const target = state.picked.find((each) => each.id === prompt.id)
     if (!target) return
     seenPromptSeq.current = prompt.seq
-    clicked.current = null
+    if (!state.chat) clicked.current = null
     hover(null)
     setEditingId(target.id)
     setDraft(target.note ?? '')
@@ -178,6 +177,24 @@ export function PickOverlay() {
     setEditingId(null)
   }
 
+  /**
+   * The words go into the chat as a message, with everything picked; the field closes once
+   * the chat takes them. Nothing typed, it closes and the pick stays.
+   */
+  const sendComment = (id: string, value: string, other: boolean) => {
+    if (!value.trim()) return saveNote(id, value)
+    if (sendingComment.current) return
+    sendingComment.current = true
+    void gui
+      .sendPageComment(value, { other })
+      .then((taken) => {
+        if (taken && editingRef.current.id === id) setEditingId(null)
+      })
+      .finally(() => {
+        sendingComment.current = false
+      })
+  }
+
   const dismissNote = (saveChanges: boolean) => {
     gui.setPickNoteDraft(null)
     const current = editingRef.current
@@ -198,9 +215,14 @@ export function PickOverlay() {
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
     if (editingRef.current.id !== null) {
-      clicked.current = null
+      // What's typed stays on its pick as a note. Where the tab has a chat the press goes on
+      // (a pick, a drag, a double-click's second), so the next comment starts at once;
+      // elsewhere it only closes the note.
       dismissNote(true)
-      return
+      if (!state.chat) {
+        clicked.current = null
+        return
+      }
     }
     event.currentTarget.setPointerCapture(event.pointerId)
     const start = pointAt(event)
@@ -208,7 +230,7 @@ export function PickOverlay() {
   }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (editingRef.current.id !== null) return
+    if (editingRef.current.id !== null && !state.chat) return
     if (event.altKey !== altHeld) setAltHeld(event.altKey)
     const at = pointAt(event)
     const pressed = press.current
@@ -301,7 +323,8 @@ export function PickOverlay() {
   const editingPick = editingIndex >= 0 ? state.picked[editingIndex] : null
   const hoveredRect = state.hover?.rect ?? null
   // What's under the pointer, outlined under what's picked, so a badge there stays whole.
-  const hovered = area || editingPick ? null : (state.hover ?? null)
+  // With a comment open it still shows what a click would pick next.
+  const hovered = area || (editingPick && !state.chat) ? null : (state.hover ?? null)
   // Something picked has its badge here and its marker in the message box. The label is for
   // what a click would pick; over what's picked it would only cover the badge.
   const hoveringPicked =
@@ -373,20 +396,20 @@ export function PickOverlay() {
       )}
       {area && <DraggedArea area={area} scale={state.scale} room={view} />}
       {editingPick && (
-        <PickNotePopover
+        <PickNoteField
           key={editingPick.id}
           number={editingIndex + 1}
           rect={editingPick.rect}
           room={view}
           value={draft}
-          autoNote={state.autoNote === true}
-          feedbackListening={state.feedbackListening === true}
+          mode={noteFieldMode(state)}
           onChange={(value) => {
             setDraft(value)
             gui.setPickNoteDraft({ id: editingPick.id, text: value })
           }}
           onSave={(note) => saveNote(editingPick.id, note)}
           onSubmit={(note) => submitNote(editingPick.id, note)}
+          onComment={(text, other) => sendComment(editingPick.id, text, other)}
           onCancel={() => dismissNote(false)}
           onRemove={() => {
             gui.setPickNoteDraft(null)
@@ -397,184 +420,6 @@ export function PickOverlay() {
       )}
     </div>
   )
-}
-
-/** Width and estimated height of the inline note popover, for viewport clamping. */
-const NOTE_POPOVER_WIDTH = 288
-const NOTE_POPOVER_HEIGHT = 120
-const NOTE_POPOVER_GAP = 10
-const NOTE_POPOVER_EDGE = 8
-/** Up to ~3 lines of text-small (16px line-height) plus vertical padding. */
-const MAX_NOTE_INPUT_HEIGHT = 54
-
-/**
- * Figma-style inline comment popover anchored beside a picked element or area: Enter saves (and
- * submits feedback on remote tabs or while an outside agent is waiting), Shift+Enter saves without
- * sending so picks can be batched, Esc closes without discarding the pick, and clicking the trash
- * icon removes the pick.
- */
-function PickNotePopover({
-  number,
-  rect,
-  room,
-  value,
-  autoNote,
-  feedbackListening,
-  onChange,
-  onSave,
-  onSubmit,
-  onCancel,
-  onRemove,
-}: {
-  number: number
-  rect: Rect
-  room: { width: number; height: number }
-  value: string
-  autoNote: boolean
-  feedbackListening: boolean
-  onChange: (value: string) => void
-  onSave: (value: string) => void
-  onSubmit: (value: string) => void
-  onCancel: () => void
-  onRemove: () => void
-}) {
-  const inputRef = useRef<HTMLTextAreaElement>(null)
-  const canSubmit = autoNote || feedbackListening
-
-  useEffect(() => {
-    const el = inputRef.current
-    if (!el) return
-    el.focus()
-    const end = el.value.length
-    el.setSelectionRange(end, end)
-  }, [])
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure textarea height whenever the note text changes.
-  useLayoutEffect(() => {
-    const el = inputRef.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, MAX_NOTE_INPUT_HEIGHT)}px`
-  }, [value])
-
-  const stop = (event: ReactPointerEvent) => event.stopPropagation()
-
-  return (
-    <div
-      role="dialog"
-      aria-label={`Note for selection ${number}`}
-      data-pick-note-popover=""
-      onPointerDown={stop}
-      onPointerMove={stop}
-      onPointerUp={stop}
-      onWheel={(event) => event.stopPropagation()}
-      className="pointer-events-auto absolute z-10 flex w-72 cursor-default flex-col gap-1.5 rounded-lg border border-line bg-overlay p-2 text-small text-fg shadow-popover motion-safe:animate-place-in motion-reduce:animate-row-fade"
-      style={notePopoverPlace(rect, room)}
-    >
-      <div className="flex items-start gap-2">
-        <Counter className="mt-0.5">{number}</Counter>
-        <textarea
-          ref={inputRef}
-          data-pick-note-input=""
-          rows={1}
-          maxLength={MAX_PICK_NOTE_CHARS}
-          placeholder="Add a note…"
-          aria-label={`Note for selection ${number}`}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return
-            if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault()
-              event.stopPropagation()
-              if (canSubmit) onSubmit(value)
-              else onSave(value)
-            } else if (event.key === 'Enter' && event.shiftKey && canSubmit) {
-              event.preventDefault()
-              event.stopPropagation()
-              onSave(value)
-            } else if (event.key === 'Escape') {
-              event.preventDefault()
-              event.stopPropagation()
-              onCancel()
-            }
-          }}
-          className="min-w-0 flex-1 resize-none overflow-y-auto bg-transparent text-small leading-4 text-fg outline-none placeholder:text-subtle"
-        />
-      </div>
-      <div className="flex items-center justify-between gap-1.5 border-t-hairline border-line pt-1.5">
-        <span className="flex items-center gap-1.5 whitespace-nowrap text-caption text-subtle select-none">
-          {canSubmit ? (
-            <>
-              <span className="inline-flex items-center gap-1">
-                <Keys keys={ENTER_KEY} /> {feedbackListening ? 'Send' : 'Save'}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Keys keys={SHIFT_ENTER_KEY} /> Add more
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Keys keys={ESCAPE_KEY} /> Close
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="inline-flex items-center gap-1">
-                <Keys keys={ENTER_KEY} /> Save
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Keys keys={ESCAPE_KEY} /> Close
-              </span>
-            </>
-          )}
-        </span>
-        {!feedbackListening && autoNote && (
-          <span
-            className="truncate text-caption text-subtle select-none"
-            title="No outside agent is actively listening — saved for your agent to read via gui_selection"
-          >
-            For agent
-          </span>
-        )}
-        <IconButton
-          icon={Trash2}
-          size="xs"
-          label={`Remove selection ${number}`}
-          title="Remove pick"
-          onClick={onRemove}
-        />
-      </div>
-    </div>
-  )
-}
-
-/** Places the note popover beside `rect` (right → below → above → left), clamped to `room`. */
-function notePopoverPlace(rect: Rect, room: { width: number; height: number }) {
-  const maxLeft = Math.max(NOTE_POPOVER_EDGE, room.width - NOTE_POPOVER_WIDTH - NOTE_POPOVER_EDGE)
-  const maxTop = Math.max(NOTE_POPOVER_EDGE, room.height - NOTE_POPOVER_HEIGHT - NOTE_POPOVER_EDGE)
-  const clampX = (x: number) => Math.min(Math.max(NOTE_POPOVER_EDGE, x), maxLeft)
-  const clampY = (y: number) => Math.min(Math.max(NOTE_POPOVER_EDGE, y), maxTop)
-
-  const right = rect.x + rect.width + NOTE_POPOVER_GAP
-  if (right + NOTE_POPOVER_WIDTH + NOTE_POPOVER_EDGE <= room.width) {
-    return { left: right, top: clampY(rect.y), transformOrigin: '0 12px' }
-  }
-  const below = rect.y + rect.height + NOTE_POPOVER_GAP
-  if (below + NOTE_POPOVER_HEIGHT + NOTE_POPOVER_EDGE <= room.height) {
-    return { left: clampX(rect.x), top: below, transformOrigin: '16px 0' }
-  }
-  const above = rect.y - NOTE_POPOVER_HEIGHT - NOTE_POPOVER_GAP
-  if (above >= NOTE_POPOVER_EDGE) {
-    return { left: clampX(rect.x), top: above, transformOrigin: '16px 100%' }
-  }
-  const left = rect.x - NOTE_POPOVER_WIDTH - NOTE_POPOVER_GAP
-  if (left >= NOTE_POPOVER_EDGE) {
-    return { left, top: clampY(rect.y), transformOrigin: '100% 12px' }
-  }
-  return {
-    left: clampX(rect.x + NOTE_POPOVER_GAP),
-    top: clampY(rect.y + NOTE_POPOVER_GAP),
-    transformOrigin: '0 0',
-  }
 }
 
 /** Between the outline and the caption: 8px clear of the outline's 4px ring */
