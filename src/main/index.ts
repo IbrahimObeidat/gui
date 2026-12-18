@@ -23,6 +23,7 @@ import {
   MAX_NARRATED_RECORDING_MS,
   MAX_RECORDING_MS,
   MAX_THUMBNAIL,
+  MAX_VOICE_CHUNK_BYTES,
 } from '../shared/bounded'
 import { devicePoint, deviceRect } from '../shared/coords'
 import { DEVICE_KINDS, DEVICE_NAMES, isDeviceInput, isPreviewTarget } from '../shared/device'
@@ -85,6 +86,7 @@ import {
   type VariationAction,
   VIEWPORTS,
 } from '../shared/types'
+import { isVoiceCaptureFailure } from '../shared/voice'
 import { accountEvents, accountState, getAccount, mustSignIn } from './account'
 import { registerAccountIpc } from './account-ipc'
 import { killStoppedAgents } from './agent'
@@ -209,6 +211,7 @@ import {
   startUpdates,
   updateOffer,
 } from './updates'
+import { applyVoiceTestSwitches, microphoneArmed, sendCapture, takeMicrophone } from './voice'
 import {
   allTabs,
   allWindows,
@@ -274,6 +277,8 @@ function adoptGratData(from: string, to: string) {
 // imports above have already run by now, so no module may read userData (prefs included)
 // as it's imported.
 applyDevFlags()
+// Before ready too: under the e2e tests, a recorded voice where the microphone would be.
+applyVoiceTestSwitches()
 
 // Before ready, or Chromium has already picked where safeStorage keeps its key.
 const passwordStore = linuxPasswordStore(process.platform, process.argv, process.env)
@@ -1490,11 +1495,25 @@ function registerIpc() {
   onWindow(Send.deviceInput, (win, session, input) => {
     if (isString(session) && isDeviceInput(input)) win.activeTab.deviceInput(session, input)
   })
+  on(Send.toggleVoice, (tab) => void tab.toggleVoice())
+  // The microphone's audio, and why it couldn't be had: the window's chrome only, for its tab.
+  onWindow(Send.voiceAudio, (win, hold, pcm) => {
+    if (!Number.isSafeInteger(hold) || !(pcm instanceof Uint8Array)) return
+    if (pcm.byteLength > MAX_VOICE_CHUNK_BYTES) return
+    // Audio nothing listens for closes the microphone it came from.
+    if (!win.activeTab.voiceAudio(hold as number, pcm))
+      sendCapture(win.win.webContents, { hold: hold as number, listen: false })
+  })
+  onWindow(Send.voiceCaptureFailed, (win, failure) => {
+    if (isVoiceCaptureFailure(failure)) win.activeTab.voiceCaptureFailed(failure)
+  })
   on(Send.toggleSelect, (tab) => void tab.toggleSelect())
   ipcMain.on(Send.stopSelecting, (event) => {
     const tab = tabFor(event)
     if (!tab) return
     if (event.sender === tab.chatView.webContents && tab.consumeCatchClick()) return
+    // Esc throws away the comment being said first, and only then ends Design mode.
+    if (event.sender !== tab.chatView.webContents && tab.cancelVoice()) return
     void tab.setSelecting(false)
   })
   on(Send.pickHover, (tab, at) => (at === null || isPoint(at)) && tab.pickHover(at))
@@ -1763,6 +1782,12 @@ function lockDownSessions() {
     }
     const capture = wc ? captures.get(wc.id) : undefined
     const types = 'mediaTypes' in details ? (details.mediaTypes ?? []) : []
+    // A comment said in Voice mode opens the microphone, once, in the page it asked.
+    const audioOnly = permission === 'media' && types.length === 1 && types[0] === 'audio'
+    if (wc && audioOnly && takeMicrophone(wc.id)) {
+      callback(true)
+      return
+    }
     if (capture?.mic && permission === 'media' && types.length === 1 && types[0] === 'audio') {
       capture.mic = false
       callback(true)
@@ -1775,6 +1800,8 @@ function lockDownSessions() {
   })
   session.defaultSession.setPermissionCheckHandler((wc, permission, _origin, details) => {
     if (permission === 'clipboard-sanitized-write' && wc && isAppContents(wc)) return true
+    if (wc && permission === 'media' && details.mediaType === 'audio' && microphoneArmed(wc.id))
+      return true
     const capture = wc ? captures.get(wc.id) : undefined
     if (!capture) return false
     if (capture.mic && permission === 'media' && details.mediaType === 'audio') return true
@@ -2211,6 +2238,7 @@ function buildMenu() {
       label: 'View',
       submenu: [
         ...item('selectElement', { click: withWindow((w) => void w.toggleSelect()) }),
+        ...item('voiceMode', { click: withWindow((w) => void w.toggleVoice()) }),
         // ⌘B shows or hides the chat, like a sidebar; ⌘L puts the cursor in it (Cursor's ⌘L).
         ...showOrHide('toggleChat', SHOW_CHAT_ITEM, HIDE_CHAT_ITEM, (w) => w.toggleChat()),
         ...item('focusMessageBox', { click: withWindow((w) => w.focusMessageBox()) }),

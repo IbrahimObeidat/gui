@@ -265,9 +265,9 @@ async function microphoneAllowed() {
 
 /**
  * Window pages (by webContents id) that may open the microphone, once, for the comment being
- * said: the session's permission handlers let that request through (index.ts).
+ * said (its hold): the session's permission handlers let that request through (index.ts).
  */
-const armed = new Set<number>()
+const armed = new Map<number, number>()
 
 /** For the permission request: true once for a page Voice mode asked to listen */
 export function takeMicrophone(page: number) {
@@ -282,8 +282,8 @@ export function microphoneArmed(page: number) {
 /** Opens or closes the microphone in a window's page, for one comment */
 export function sendCapture(page: WebContents, capture: VoiceCapture) {
   if (page.isDestroyed()) return
-  if (capture.listen) armed.add(page.id)
-  else armed.delete(page.id)
+  if (capture.listen) armed.set(page.id, capture.hold)
+  else if (armed.get(page.id) === capture.hold) armed.delete(page.id)
   page.send(Events.voiceCapture, capture)
 }
 

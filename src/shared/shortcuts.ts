@@ -256,6 +256,14 @@ export const SHORTCUTS = {
     group: 'preview',
     description: 'Design mode: click an element or drag out an area to change (Esc when done)',
   },
+  voiceMode: {
+    label: 'Voice Mode',
+    // Beside Record's ⌥⌘R. V alone is the canvas's Move tool.
+    accelerator: 'Alt+CmdOrCtrl+V',
+    menu: 'view',
+    group: 'preview',
+    description: 'Voice mode: click what should change and say it (Esc when done)',
+  },
   rulers: {
     label: 'Show or Hide Rulers',
     // Outside text fields only, so it's the pages' own (main/index.ts toggleRulers), not the menu's.

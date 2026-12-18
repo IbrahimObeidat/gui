@@ -1122,7 +1122,8 @@ export class ProjectTab implements ChatPanelOwner {
       if (!board?.openId || wc !== this.host.win.webContents || !this.host.isActive(this)) return
       if (this.picker.noteEditing && this.picker.view.webContents.isFocused()) return
       if (this.state.preview.selecting) {
-        void this.setSelecting(false)
+        // The comment being said goes first; Esc again ends Design mode, and Voice mode.
+        if (!this.cancelVoice()) void this.setSelecting(false)
         return
       }
       if (this.textEdit || this.host.focusMode) return
