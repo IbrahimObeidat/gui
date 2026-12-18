@@ -619,6 +619,9 @@ export class ProjectTab implements ChatPanelOwner {
   /** Picked on the phone since selecting started, and whether one is being read */
   private readonly phonePicked = new Set<string>()
   private phonePickBusy = false
+  /** The phone's new pick whose field opens (`PhonePicks.prompt`) */
+  private phonePrompt: { id: string; seq: number } | null = null
+  private phonePromptSeq = 0
   /** Ends what's being found on the phone, once selecting ends. */
   private phonePicking = new AbortController()
   /**
@@ -2728,6 +2731,7 @@ export class ProjectTab implements ChatPanelOwner {
     this.phonePicking.abort()
     this.phonePicking = new AbortController()
     this.phonePicked.clear()
+    this.phonePrompt = null
     this.shownSelection = []
     this.pickedNodes.clear()
     this.droppedPicks.clear()
@@ -3987,6 +3991,7 @@ export class ProjectTab implements ChatPanelOwner {
   private syncFeedbackListening() {
     const listening = this.feedbackWaiters.size > 0 || this.feedbackCallback !== null
     this.picker.setFeedbackListening(listening)
+    this.syncPhonePicks()
     if (this.state.remote && this.state.remote.feedbackListening !== listening) {
       this.patch({ remote: { ...this.state.remote, feedbackListening: listening } })
     }
@@ -4605,6 +4610,10 @@ export class ProjectTab implements ChatPanelOwner {
         }
       }
       if (pending) this.picker.requestNote(picked.id)
+      else if (this.phonePicked.has(picked.id)) {
+        this.phonePrompt = { id: picked.id, seq: ++this.phonePromptSeq }
+        this.syncPhonePicks()
+      }
     } catch (error) {
       if (isRemote || !chat || chat !== this.resources.chat || dropped()) return
       const message = error instanceof Error ? error.message : String(error)
@@ -4776,14 +4785,23 @@ export class ProjectTab implements ChatPanelOwner {
     this.syncPhonePicks()
   }
 
-  /** The same on the phone, whose screen the chrome draws. */
+  /** The same on the phone, whose screen the chrome draws, with its picks' field. */
   private syncPhonePicks() {
     const selection = this.currentSelection()
-    const picked = selection.flatMap(({ id, rect }, i) =>
-      this.phonePicked.has(id) ? [{ id, number: i + 1, rect }] : [],
-    )
+    const picked = selection.flatMap((each, i) => {
+      if (!this.phonePicked.has(each.id)) return []
+      const note = normalizePickNote(each.note)
+      return [{ id: each.id, number: i + 1, rect: each.rect, ...(note ? { note } : {}) }]
+    })
+    if (!picked.some(({ id }) => id === this.phonePrompt?.id)) this.phonePrompt = null
     const { phonePicks } = this.state.preview
-    const next = { picked, busy: this.phonePickBusy && this.state.preview.selecting }
+    const next: PhonePicks = {
+      picked,
+      busy: this.phonePickBusy && this.state.preview.selecting,
+      prompt: this.phonePrompt,
+      chat: this.state.remote === null && this.resources.chat !== null,
+      feedbackListening: this.feedbackWaiters.size > 0 || this.feedbackCallback !== null,
+    }
     if (JSON.stringify(next) !== JSON.stringify(phonePicks)) this.patchPreview({ phonePicks: next })
   }
 

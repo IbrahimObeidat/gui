@@ -503,8 +503,13 @@ export interface PreviewAgentState {
 
 export interface PhonePicks {
   /** `number` is its marker's in the message box */
-  picked: { id: string; number: number; rect: Rect }[]
+  picked: { id: string; number: number; rect: Rect; note?: string }[]
   busy: boolean
+  /** Opens the field on this new pick, as `PickOverlayState.notePrompt` does over the page */
+  prompt?: { id: string; seq: number } | null
+  /** What the field is for, as over the page (`PickOverlayState`) */
+  chat?: boolean
+  feedbackListening?: boolean
 }
 
 export interface PreviewState {

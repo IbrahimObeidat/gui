@@ -214,19 +214,21 @@ export function PickOverlay() {
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
-    if (editingRef.current.id !== null) {
+    const start = pointAt(event)
+    const second = secondClick(start)
+    const open = editingRef.current.id
+    if (open !== null) {
       // What's typed stays on its pick as a note. Where the tab has a chat the press goes on
-      // (a pick, a drag, a double-click's second), so the next comment starts at once;
-      // elsewhere it only closes the note.
+      // (a pick, a drag, a double-click's second), so the next comment starts at once; over
+      // the field's own element a click only closes it, as picking that again would drop it.
+      // Elsewhere a press only closes the note.
       dismissNote(true)
-      if (!state.chat) {
-        clicked.current = null
-        return
-      }
+      const own = state.picked.find((each) => each.id === open)
+      const onOwn = !!own && !!state.hover && sameBox(state.hover.rect, own.rect)
+      if (!state.chat || (onOwn && !second)) return
     }
     event.currentTarget.setPointerCapture(event.pointerId)
-    const start = pointAt(event)
-    press.current = { start, dragging: false, second: secondClick(start) }
+    press.current = { start, dragging: false, second }
   }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
