@@ -206,7 +206,7 @@ test('Voice mode: words said at the page go into the chat as said aloud; Return,
     expect(echoOf(turn)).toMatch(SAID_ALOUD)
     expect(meta.selection).toEqual([])
     await expect(fieldOf(overlay)).toHaveCount(0)
-    await session.shot('voice-sent')
+    const spoken = turn.id
 
     // The tone reached the transcriber, and the microphone closed with the comment.
     const heard = join(doors, 'heard-bytes')
@@ -256,6 +256,13 @@ test('Voice mode: words said at the page go into the chat as said aloud; Return,
       return !preview.voice && !preview.selecting
     }, 'Voice mode to end')
     await expect(button).toHaveAttribute('aria-pressed', 'false')
+
+    // In the chat, the comment said at the heading reads as a message with its pick.
+    await session.chat.evaluate(() => window.gui.expandChat())
+    const said = session.chat.locator(`[data-user-message="${spoken}"]`)
+    await expect(said.locator('[data-pick-ref]')).toHaveText(['1Heading'])
+    await said.scrollIntoViewIfNeeded()
+    await session.shot('voice-in-chat')
   } finally {
     rmSync(doors, { recursive: true, force: true })
   }

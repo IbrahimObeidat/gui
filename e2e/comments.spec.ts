@@ -180,6 +180,7 @@ test('a comment written at the page goes into the chat as a message, with what i
   await session.chat.evaluate(() => window.gui.expandChat())
   const sent = session.chat.locator(`[data-user-message="${turn.id}"]`)
   await expect(sent.locator('[data-pick-ref]')).toHaveText(['1Heading'])
+  await sent.scrollIntoViewIfNeeded()
   await session.shot('comment-sent')
 })
 
