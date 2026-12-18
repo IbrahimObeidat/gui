@@ -31,7 +31,7 @@ import {
   rectBetween,
 } from './area'
 import { measureSpacing, type SpacingMeasurement, sameBox } from './measure'
-import { PickNoteField } from './note-field'
+import { fieldHasWords, PickNoteField } from './note-field'
 
 const within = (at: Point, rect: Rect) =>
   at.x >= rect.x && at.y >= rect.y && at.x <= rect.x + rect.width && at.y <= rect.y + rect.height
@@ -65,9 +65,6 @@ export function PickOverlay() {
   const [altHeld, setAltHeld] = useState(false)
   const editingRef = useRef<{ id: string | null; draft: string }>({ id: null, draft: '' })
   editingRef.current = { id: editingId, draft }
-  /** The tab's chat takes a comment, as the keyboard handlers read it now. */
-  const chatRef = useRef(false)
-  chatRef.current = state.chat === true
   const seenPromptSeq = useRef(0)
   const sentNoteEditing = useRef(false)
   /** A comment on its way into the chat: Return again doesn't send it twice */
@@ -76,6 +73,17 @@ export function PickOverlay() {
   const [voice, setVoice] = useState<PickVoice | null>(null)
   const voiceRef = useRef(voice)
   voiceRef.current = voice
+  /**
+   * Without the tab's chat, an open field with words in it keeps the page: a press elsewhere
+   * only closes it, and nothing under the pointer is outlined. An empty field never stops the
+   * next pick (note-field.tsx `fieldHasWords`). As the keyboard handlers read it now, too.
+   */
+  const fieldKeeps =
+    editingId !== null &&
+    state.chat !== true &&
+    fieldHasWords(voice?.id === editingId ? voice.field : null, draft)
+  const keepsRef = useRef(fieldKeeps)
+  keepsRef.current = fieldKeeps
   /** A comment is being said into pick `id`'s field, or waits to go from there. */
   const saying = (id: string | null) => {
     const current = voiceRef.current
@@ -258,24 +266,24 @@ export function PickOverlay() {
     const open = editingRef.current.id
     if (open !== null) {
       // A comment being said goes at once, with what's picked so far. What's typed stays on
-      // its pick as a note. Where the tab has a chat the press goes on (a pick, a drag, a
-      // double-click's second), so the next comment starts at once; over the field's own
-      // element a click only closes it, as picking that again would drop it. Elsewhere a press
-      // only closes the note.
+      // its pick as a note. Unless the field keeps the page, the press goes on (a pick, a
+      // drag, a double-click's second), so the next comment starts at once, under an empty
+      // field too; over the field's own element a click only closes it, as picking that again
+      // would drop it. Where it keeps the page a press only closes the note.
       if (saying(open)) gui.voiceComment('send')
       dismissNote(true)
       // Its own: inside its box, unless the pointer was last over something else in there.
       // An area isn't dropped by a click in it, which picks what's there.
       const own = state.picked.find((each) => each.id === open && each.kind === 'element')?.rect
       const onOwn = !!own && within(start, own) && (!state.hover || sameBox(state.hover.rect, own))
-      if (!state.chat || (onOwn && !second)) return
+      if (fieldKeeps || (onOwn && !second)) return
     }
     event.currentTarget.setPointerCapture(event.pointerId)
     press.current = { start, dragging: false, second }
   }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (editingRef.current.id !== null && !state.chat) return
+    if (fieldKeeps) return
     if (event.altKey !== altHeld) setAltHeld(event.altKey)
     const at = pointAt(event)
     const pressed = press.current
@@ -316,8 +324,8 @@ export function PickOverlay() {
     if (state.mode !== 'pick') return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Alt') {
-        // A comment being written still measures: the next click picks on with it open.
-        if (editingRef.current.id === null || chatRef.current) setAltHeld(true)
+        // A field open still measures, unless it keeps the page: the next click picks on.
+        if (!keepsRef.current) setAltHeld(true)
         return
       }
       if (event.key !== 'Escape') return
@@ -369,8 +377,9 @@ export function PickOverlay() {
   const editingPick = editingIndex >= 0 ? state.picked[editingIndex] : null
   const hoveredRect = state.hover?.rect ?? null
   // What's under the pointer, outlined under what's picked, so a badge there stays whole.
-  // With a comment open it still shows what a click would pick next.
-  const hovered = area || (editingPick && !state.chat) ? null : (state.hover ?? null)
+  // With a field open it still shows what a click would pick next, unless the field keeps the
+  // page; under an empty field too, which the pointer goes through.
+  const hovered = area || fieldKeeps ? null : (state.hover ?? null)
   // Something picked has its badge here and its marker in the message box. The label is for
   // what a click would pick; over what's picked it would only cover the badge.
   const hoveringPicked =
@@ -381,7 +390,7 @@ export function PickOverlay() {
       : undefined
   const measureTarget = pickedRef?.rect ?? state.hover?.parentRect ?? null
   const spacing =
-    altHeld && state.hover && measureTarget && !area && (!editingPick || state.chat)
+    altHeld && state.hover && measureTarget && !area && !fieldKeeps
       ? measureSpacing(state.hover.rect, measureTarget, state.scale)
       : null
   const showTargetOutline = spacing !== null && !pickedRef

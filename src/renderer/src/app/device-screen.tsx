@@ -27,7 +27,7 @@ import { noteFieldMode, type PhonePicks, type Point, type Rect } from '../../../
 import { gui } from '../lib/api'
 import { Button } from '../lib/ui'
 import { DRAG_THRESHOLD, DraggedArea, isArea, PickedOutline, rectBetween } from '../pick/area'
-import { PickNoteField } from '../pick/note-field'
+import { fieldHasWords, PickNoteField } from '../pick/note-field'
 import { DeviceFrame as FrameEdge } from './device-frame'
 import { FramePainter } from './device-frames'
 import {
@@ -266,12 +266,14 @@ function AreaPick({
       onPointerDown={(event) => {
         if (event.button !== 0) return
         const start = pointAt(event)
-        // What's typed stays on its pick as a note. With a chat the press goes on to pick, so
-        // the next comment starts at once; over the field's own view it only closes the
+        // What's typed stays on its pick as a note. With a chat, or with nothing typed, the
+        // press goes on to pick, so the next comment starts at once, under an empty field
+        // too (it lets the pointer through); over the field's own view it only closes the
         // field, as picking that again would drop it.
         if (editing && placed) {
+          const keeps = !picks.chat && fieldHasWords(null, field.draft)
           field.close(true)
-          if (!picks.chat || (editing.kind === 'element' && within(start, placed))) return
+          if (keeps || (editing.kind === 'element' && within(start, placed))) return
         }
         event.currentTarget.setPointerCapture(event.pointerId)
         press.current = { start, dragging: false }

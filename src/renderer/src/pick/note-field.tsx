@@ -1,8 +1,16 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef } from 'react'
+import {
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { MAX_PICK_NOTE_CHARS } from '../../../shared/bounded'
 import { acceleratorKeys, matchesShortcut } from '../../../shared/shortcuts'
 import type { NoteFieldMode, Rect } from '../../../shared/types'
 import { joinWords, type VoiceAction, type VoiceField } from '../../../shared/voice'
+import { cn } from '../lib/cn'
 import { Mic, Trash2 } from '../lib/icons'
 import { Counter, IconButton, Keys } from '../lib/ui'
 
@@ -49,6 +57,13 @@ export function voiceFieldView(voice: VoiceField | null, value: string) {
   return { saying, held, text }
 }
 
+/**
+ * The field has words in it: typed, heard, or held to fix. With none it lets the pointer
+ * through to the page under it, so it never stops the next pick.
+ */
+export const fieldHasWords = (voice: VoiceField | null, value: string) =>
+  voiceFieldView(voice, value).text.trim() !== ''
+
 /** Width and estimated height of the field, for keeping it in the view. */
 const NOTE_POPOVER_WIDTH = 288
 const NOTE_POPOVER_HEIGHT = 120
@@ -62,6 +77,10 @@ const MAX_NOTE_INPUT_HEIGHT = 54
  * Return sends it into the chat, ⇧↩ starts a new line and ⌘↩ sends it the other way; for an
  * outside agent, Return sends and ⇧↩ saves so picks can be batched; as a note, Return saves.
  * Return with nothing typed, or Esc, closes it and keeps the pick; the trash removes the pick.
+ *
+ * With no words in it (`fieldHasWords`) it lets the pointer through, as if it weren't there:
+ * pointed at, it fades for the page under it, where a click picks what's there. With words it
+ * takes the pointer, and a click places the caret. It keeps the keyboard either way.
  *
  * In Voice mode (`voice`, main/voice.ts) the words said into it show as they're heard, beside a
  * listening mark with the level, and can't be typed over; they go where Return would send them
@@ -102,7 +121,10 @@ export function PickNoteField({
   onRemove: () => void
 }) {
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
   const { saying, held, text: shown } = voiceFieldView(voice, value)
+  const through = !fieldHasWords(voice, value)
+  const pointedAt = usePointerOver(boxRef)
   const comment = mode === 'comment'
   const canSubmit = mode === 'feedback' || mode === 'remote'
   const { label, placeholder, maxLength, hints } = noteFieldText(mode, number)
@@ -137,6 +159,7 @@ export function PickNoteField({
 
   return (
     <div
+      ref={boxRef}
       role="dialog"
       aria-label={label}
       data-pick-note-popover=""
@@ -145,7 +168,12 @@ export function PickNoteField({
       onPointerMove={stop}
       onPointerUp={stop}
       onWheel={(event) => event.stopPropagation()}
-      className="pointer-events-auto absolute z-10 flex w-72 cursor-default flex-col gap-1.5 rounded-lg border border-line bg-overlay p-2 text-small text-fg shadow-popover motion-safe:animate-place-in motion-reduce:animate-row-fade"
+      className={cn(
+        'absolute z-10 flex w-72 cursor-default flex-col gap-1.5 rounded-lg border border-line bg-overlay p-2 text-small text-fg shadow-popover transition-opacity motion-safe:animate-place-in motion-reduce:animate-row-fade motion-reduce:transition-none',
+        through ? 'pointer-events-none' : 'pointer-events-auto',
+        // Pointed at with nothing in it, the page shows through.
+        through && pointedAt && 'opacity-15',
+      )}
       style={notePopoverPlace(rect, room)}
     >
       <div className="flex items-start gap-2">
@@ -249,6 +277,37 @@ function VoiceMark({ level }: { level: number }) {
       <Mic className="relative size-3" />
     </span>
   )
+}
+
+/**
+ * The pointer is over `ref`'s box. Watched on the window, first, so it's known while the box
+ * lets the pointer through and while what's in it keeps the pointer's moves to itself.
+ */
+function usePointerOver(ref: RefObject<HTMLElement | null>) {
+  const [over, setOver] = useState(false)
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      const box = ref.current?.getBoundingClientRect()
+      setOver(
+        !!box &&
+          event.clientX >= box.left &&
+          event.clientX <= box.right &&
+          event.clientY >= box.top &&
+          event.clientY <= box.bottom,
+      )
+    }
+    // Off the view altogether.
+    const onOut = (event: PointerEvent) => {
+      if (event.relatedTarget === null) setOver(false)
+    }
+    window.addEventListener('pointermove', onMove, true)
+    window.addEventListener('pointerout', onOut, true)
+    return () => {
+      window.removeEventListener('pointermove', onMove, true)
+      window.removeEventListener('pointerout', onOut, true)
+    }
+  }, [ref])
+  return over
 }
 
 /** Places the field beside `rect` (right → below → above → left), clamped to `room`. */
