@@ -14,6 +14,7 @@ export const releases: Release[] = [
     version: '0.1.0-alpha.43',
     date: '2026-12-17',
     changes: [
+      'In Design Mode, clicking something on the page now opens a comment field beside it. Type what should change and press Return, and the comment goes straight into the chat with what you picked.',
       'Fixed a bug that left images blank on the canvas until you opened a frame. Gui refreshes existing thumbnails when you reopen a canvas.',
     ],
   },
