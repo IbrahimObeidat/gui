@@ -2,12 +2,18 @@ import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, use
 import { MAX_PICK_NOTE_CHARS } from '../../../shared/bounded'
 import { acceleratorKeys, matchesShortcut } from '../../../shared/shortcuts'
 import type { PickOverlayState, Rect } from '../../../shared/types'
-import { Trash2 } from '../lib/icons'
+import { joinWords, type VoiceAction, type VoiceField } from '../../../shared/voice'
+import { Mic, Trash2 } from '../lib/icons'
 import { Counter, IconButton, Keys } from '../lib/ui'
 
 const ENTER_KEY = acceleratorKeys('Enter')
 const SHIFT_ENTER_KEY = acceleratorKeys('Shift+Enter')
 const ESCAPE_KEY = acceleratorKeys('Escape')
+/** The keys while a comment is said into the field: the words go, or are thrown away. */
+const VOICE_HINTS = [
+  { keys: ENTER_KEY, what: 'Send' },
+  { keys: ESCAPE_KEY, what: 'Close' },
+]
 
 /**
  * What a pick's field is for, and so what Return does there:
@@ -60,6 +66,10 @@ const MAX_NOTE_INPUT_HEIGHT = 54
  * Return sends it into the chat, ⇧↩ starts a new line and ⌘↩ sends it the other way; for an
  * outside agent, Return sends and ⇧↩ saves so picks can be batched; as a note, Return saves.
  * Return with nothing typed, or Esc, closes it and keeps the pick; the trash removes the pick.
+ *
+ * In Voice mode (`voice`, main/voice.ts) it's a comment said aloud: the words show as they're
+ * heard, beside a listening mark with the level, and can't be typed over. Return sends them at
+ * once, and a click in them holds them there to fix, a comment then until Return sends it.
  */
 export function PickNoteField({
   number,
@@ -67,10 +77,12 @@ export function PickNoteField({
   room,
   value,
   mode,
+  voice = null,
   onChange,
   onSave,
   onSubmit,
   onComment,
+  onVoice,
   onCancel,
   onRemove,
 }: {
@@ -79,6 +91,8 @@ export function PickNoteField({
   room: { width: number; height: number }
   value: string
   mode: NoteFieldMode
+  /** Voice mode's comment said into the field, if one is */
+  voice?: VoiceField | null
   onChange: (value: string) => void
   /** Keeps `value` as the pick's note and closes */
   onSave: (value: string) => void
@@ -86,13 +100,25 @@ export function PickNoteField({
   onSubmit: (value: string) => void
   /** Sends `value` into the chat; `other` is ⌘↩ */
   onComment: (value: string, other: boolean) => void
+  /** While a comment is said into the field: Return (`send`), or a click in it (`hold`) */
+  onVoice?: (action: VoiceAction) => void
   onCancel: () => void
   onRemove: () => void
 }) {
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const comment = mode === 'comment'
-  const canSubmit = mode === 'feedback' || mode === 'remote'
-  const { label, placeholder, maxLength, hints } = noteFieldText(mode, number)
+  const saying = voice?.state === 'listening' || voice?.state === 'sending'
+  const held = voice?.state === 'held'
+  // Words said aloud go into the chat, whatever the field is for otherwise.
+  const fieldMode = saying || held ? 'comment' : mode
+  const comment = fieldMode === 'comment'
+  const canSubmit = fieldMode === 'feedback' || fieldMode === 'remote'
+  const { label, placeholder, maxLength, hints } = noteFieldText(fieldMode, number)
+  const shown =
+    voice?.state === 'listening'
+      ? joinWords(voice.settled, voice.guess)
+      : voice?.state === 'sending'
+        ? voice.text
+        : value
 
   useEffect(() => {
     const el = inputRef.current
@@ -102,13 +128,21 @@ export function PickNoteField({
     el.setSelectionRange(end, end)
   }, [])
 
+  // Words held to fix are the field's now: the cursor goes after them.
+  useEffect(() => {
+    const el = inputRef.current
+    if (!held || !el) return
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [held])
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure textarea height whenever the note text changes.
   useLayoutEffect(() => {
     const el = inputRef.current
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, MAX_NOTE_INPUT_HEIGHT)}px`
-  }, [value])
+  }, [shown])
 
   const stop = (event: ReactPointerEvent) => event.stopPropagation()
 
@@ -117,7 +151,7 @@ export function PickNoteField({
       role="dialog"
       aria-label={label}
       data-pick-note-popover=""
-      data-pick-note-mode={mode}
+      data-pick-note-mode={fieldMode}
       onPointerDown={stop}
       onPointerMove={stop}
       onPointerUp={stop}
@@ -131,11 +165,13 @@ export function PickNoteField({
           ref={inputRef}
           data-pick-note-input=""
           rows={1}
-          maxLength={maxLength}
-          placeholder={placeholder}
+          readOnly={saying}
+          maxLength={saying ? undefined : maxLength}
+          placeholder={saying ? 'Listening…' : placeholder}
           aria-label={label}
-          value={value}
+          value={shown}
           onChange={(event) => onChange(event.target.value)}
+          onPointerDown={saying ? () => onVoice?.('hold') : undefined}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return
             if (event.key === 'Escape') {
@@ -145,6 +181,12 @@ export function PickNoteField({
               return
             }
             if (event.key !== 'Enter') return
+            if (saying) {
+              event.preventDefault()
+              event.stopPropagation()
+              onVoice?.('send')
+              return
+            }
             // ⇧↩ starts a new line, where it adds nothing more.
             if (event.shiftKey && !canSubmit) return
             event.preventDefault()
@@ -156,9 +198,29 @@ export function PickNoteField({
           className="min-w-0 flex-1 resize-none overflow-y-auto bg-transparent text-small leading-4 text-fg outline-none placeholder:text-subtle"
         />
       </div>
+      {voice?.state === 'note' && (
+        <p role="status" data-pick-voice="note" className="text-caption text-pretty text-subtle">
+          {voice.message}
+        </p>
+      )}
       <div className="flex items-center justify-between gap-1.5 border-t-hairline border-line pt-1.5">
         <span className="flex items-center gap-1.5 whitespace-nowrap text-caption text-subtle select-none">
-          {hints.map(({ keys, what }) => (
+          {voice?.state === 'listening' && (
+            <span
+              role="status"
+              data-pick-voice="listening"
+              className="inline-flex items-center gap-1"
+            >
+              <VoiceMark level={voice.level} />
+              Listening
+            </span>
+          )}
+          {voice?.state === 'sending' && (
+            <span role="status" data-pick-voice="sending">
+              Sending…
+            </span>
+          )}
+          {(saying ? VOICE_HINTS : hints).map(({ keys, what }) => (
             <span key={what} className="inline-flex items-center gap-1">
               <Keys keys={keys} /> {what}
             </span>
@@ -181,6 +243,22 @@ export function PickNoteField({
         />
       </div>
     </div>
+  )
+}
+
+/** The microphone, on: its ring is as strong as what it hears is loud (`level`, 0 to 1). */
+function VoiceMark({ level }: { level: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="relative inline-flex size-4 items-center justify-center text-accent"
+    >
+      <span
+        className="absolute inset-0 rounded-full bg-accent-soft transition-opacity duration-100"
+        style={{ opacity: 0.25 + level * 0.75 }}
+      />
+      <Mic className="relative size-3" />
+    </span>
   )
 }
 

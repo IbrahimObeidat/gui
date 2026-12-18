@@ -295,10 +295,8 @@ export interface VoiceHost {
    * it's closed or replaced, and words for it go nowhere then.
    */
   opening(): () => boolean
-  /** What the comment field shows of the comment being said (null: it's the field's own again) */
+  /** What the comment field shows of the comment being said (null: it's for typing again) */
   show(field: VoiceField | null): void
-  /** Nothing was said: the comment field closes quietly, and the pick stays. */
-  close(): void
   /** Opens or closes the microphone in the window's page */
   capture(capture: VoiceCapture): void
   /** Sends the words into the chat as said aloud; false when the chat didn't take them */
@@ -387,11 +385,11 @@ export class VoiceMode {
   }
 
   /**
-   * A pick: the comment being said goes now, and the microphone opens for the next one.
-   * `hints` are words to expect, such as the picked heading's.
+   * A pick: the microphone opens for its comment. `hints` are words to expect, such as the
+   * picked heading's. What was being said at the last pick went at the click (`sendNow`),
+   * before this pick joined what's picked; anything left of it is dropped.
    */
   begin(hints: readonly string[] = []) {
-    this.sendNow()
     this.drop()
     const comment: Comment = {
       hold: ++holds,
@@ -484,26 +482,24 @@ export class VoiceMode {
     return text
   }
 
-  /** Esc: what's being said, waits to go or was held is thrown away. False when there's none. */
+  /** Esc, or the field closing: what's being said, waits to go or was held is thrown away. False when there's none. */
   cancel() {
-    if (!this.comment) return false
-    this.drop()
+    const comment = this.comment
+    if (!comment) return false
+    this.closeQuietly(comment)
     return true
   }
 
-  /** The held words went into the chat, by Return in the field: Voice is done with them. */
-  sent() {
-    if (this.comment?.stage === 'held') this.drop()
-  }
-
   /**
-   * Voice mode ends (its button, Design mode ending, another tab): the microphone closes. Words
-   * the user had stopped saying still go; anything else is dropped.
+   * Voice mode ends: the microphone closes. With `sendFinished` (only Voice mode ended, and
+   * Design mode stays on), words the user had stopped saying still go; anything else, and
+   * everything once Design mode ends (the chat takes no comment then), is dropped.
    */
-  end() {
+  end({ sendFinished }: { sendFinished: boolean }) {
     const comment = this.comment
     if (!comment) return
-    if ((comment.stage === 'settling' || comment.stage === 'waiting') && comment.heard.text) {
+    const finished = comment.stage === 'settling' || comment.stage === 'waiting'
+    if (sendFinished && finished && comment.heard.text) {
       this.deliver(comment, false)
       return
     }
@@ -672,11 +668,11 @@ export class VoiceMode {
     this.host.show(null)
   }
 
-  /** Nothing was said: the comment goes, and its field closes. */
+  /** Nothing was said, or it was thrown away: the comment goes, and its field closes. */
   private closeQuietly(comment: Comment) {
     this.stop(comment)
     this.comment = null
-    this.host.close()
+    this.host.show({ state: 'closed' })
   }
 
   /** Stops what the comment has running: its transcriber, the microphone, its timers. */

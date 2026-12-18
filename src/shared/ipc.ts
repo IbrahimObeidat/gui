@@ -49,7 +49,7 @@ import type {
   WhileWorking,
   WindowState,
 } from './types'
-import type { VoiceCapture, VoiceCaptureFailure } from './voice'
+import type { PickVoice, VoiceAction, VoiceCapture, VoiceCaptureFailure } from './voice'
 
 /** Renderer → main, request/response */
 export const Invoke = {
@@ -153,6 +153,7 @@ export const Send = {
   toggleVoice: 'preview:voice',
   voiceAudio: 'voice:audio',
   voiceCaptureFailed: 'voice:capture-failed',
+  voiceComment: 'voice:comment',
   toggleSelect: 'preview:select',
   stopSelecting: 'preview:select-stop',
   pickHover: 'pick:hover',
@@ -305,6 +306,7 @@ export const Events = {
   recordingUpdate: 'recording:update',
   recordingCursor: 'recording:cursor',
   voiceCapture: 'voice:capture',
+  pickVoice: 'pick:voice',
   chatFloat: 'chat:float',
   /** The chat mid-way between the floating card and the sidebar (`ChatShape`) */
   chatShape: 'chat:shape',
@@ -609,6 +611,10 @@ export interface GuiApi {
   voiceCaptureFailed(failure: VoiceCaptureFailure): void
   /** Main opens the microphone for a comment, or closes it; the chrome only */
   onVoiceCapture(cb: (capture: VoiceCapture) => void): Unsubscribe
+  /** The comment being said in a pick's field goes now, or holds there to fix; the overlay only */
+  voiceComment(action: VoiceAction): void
+  /** What a pick's field shows of the comment said into it (null: none); the overlay only */
+  onPickVoice(cb: (voice: PickVoice | null) => void): Unsubscribe
   toggleSelect(): void
   /** Ends element picking (the chat bubble's click, Esc over the preview) */
   stopSelecting(): void

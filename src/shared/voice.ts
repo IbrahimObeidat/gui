@@ -23,7 +23,8 @@ export const VOICE_SAMPLE_RATE = 16_000
 export const VOICE_CHUNK_SAMPLES = 1600
 
 /**
- * What the comment field shows while a comment is said into it, or null when nothing is.
+ * What the comment field shows while a comment is said into it, or null when nothing is (the
+ * field is for typing then).
  * - `listening`: the microphone is on; `settled` is heard for sure, `guess` may still change,
  *   `level` is how loud it is, 0 to 1.
  * - `sending`: the microphone is off, and the words go into the chat when the wait
@@ -31,13 +32,51 @@ export const VOICE_CHUNK_SAMPLES = 1600
  * - `held`: a click in the field stopped the microphone; the words are there to fix, and
  *   Return sends them, still as said aloud.
  * - `note`: why nothing is heard, such as the microphone being off for Gui, or the speech
- *   model on its way.
+ *   model on its way. The field still takes typing.
+ * - `closed`: nothing was said, so the field closes, and the pick stays.
  */
 export type VoiceField =
   | { state: 'listening'; settled: string; guess: string; level: number }
   | { state: 'sending'; text: string }
   | { state: 'held'; text: string }
   | { state: 'note'; message: string }
+  | { state: 'closed' }
+
+/** Main → the pick overlay: what the field of pick `id` shows of the comment said into it. */
+export interface PickVoice {
+  id: string
+  field: VoiceField
+}
+
+/**
+ * The pick overlay → main, while a comment is said: `send` it now (Return, or a click on the
+ * next thing), or `hold` it in the field to fix (a click in the field).
+ */
+export type VoiceAction = 'send' | 'hold'
+
+export const isVoiceAction = (value: unknown): value is VoiceAction =>
+  value === 'send' || value === 'hold'
+
+/** At most this many hints for a comment, of at most VOICE_HINT_CHARS each */
+const VOICE_HINTS = 8
+const VOICE_HINT_CHARS = 60
+
+/**
+ * The words to expect in a comment, from the picked element's text as the page shows it
+ * (inspector.ts `visibleWords`, which is untrusted): short runs of words, each once.
+ */
+export function hintWords(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const hints: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const words = item.replace(/\s+/g, ' ').trim()
+    if (!words || words.length > VOICE_HINT_CHARS || hints.includes(words)) continue
+    hints.push(words)
+    if (hints.length === VOICE_HINTS) break
+  }
+  return hints
+}
 
 /**
  * Main → the window's page: capture the microphone for comment `hold` (`listen`), or stop

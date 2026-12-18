@@ -86,7 +86,7 @@ import {
   type VariationAction,
   VIEWPORTS,
 } from '../shared/types'
-import { isVoiceCaptureFailure } from '../shared/voice'
+import { isVoiceAction, isVoiceCaptureFailure } from '../shared/voice'
 import { accountEvents, accountState, getAccount, mustSignIn } from './account'
 import { registerAccountIpc } from './account-ipc'
 import { killStoppedAgents } from './agent'
@@ -1545,6 +1545,10 @@ function registerIpc() {
     if (isString(id) && isString(text)) tab.setPickNoteDraft({ id, text })
   })
   onPickUi(Send.submitPickFeedback, (tab) => tab.submitPickFeedback())
+  // Return or a click in Voice mode's comment, in its pick's field.
+  onPickUi(Send.voiceComment, (tab, action) => {
+    if (isVoiceAction(action)) tab.voiceComment(action)
+  })
   // A comment typed at the page goes into the chat: from the pick overlay's field, or the
   // phone's in the window chrome, as pick notes do.
   handleLegacy(Invoke.sendPageComment, (event, text: unknown, options: unknown) => {

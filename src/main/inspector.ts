@@ -14,6 +14,7 @@ import {
 } from '../shared/coords'
 import { ACCENT, FILL } from '../shared/theme'
 import type { ElementContext, Point, Rect, SourceLocation } from '../shared/types'
+import { hintWords } from '../shared/voice'
 import {
   type BackgroundLayer,
   type ContrastInfo,
@@ -263,6 +264,28 @@ const CONTAINER = `function (x, y, width, height) {
  * Untrusted, like CONTAINER.
  */
 const ORIGINATING_ELEMENT = 'function () { return this.element ?? this.parentElement ?? null }'
+
+/**
+ * The words a person can see in the element, each text's run of them, for Voice mode's
+ * hints: never a form field's value (nor anything in a password field, which is one), nor
+ * what's hidden. Untrusted: main keeps short runs of plain text (shared/voice.ts `hintWords`).
+ */
+const VISIBLE_WORDS = `function () {
+  const FIELD = 'input, textarea, select, option, optgroup, datalist, [contenteditable]:not([contenteditable="false"])'
+  const words = []
+  if (!(this instanceof Element) || this.closest(FIELD)) return words
+  const walker = document.createTreeWalker(this, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(), seen = 0; node && seen < 500 && words.length < 8; node = walker.nextNode(), seen++) {
+    const parent = node.parentElement
+    if (!parent || parent.closest(FIELD + ', script, style, noscript, template')) continue
+    if (!parent.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) continue
+    const text = node.data.replace(/\\s+/g, ' ').trim()
+    if (text && text.length <= 60 && !words.includes(text)) words.push(text)
+  }
+  return words
+}`
+/** How long the microphone waits for them */
+const VISIBLE_WORDS_MS = 300
 
 /**
  * Background layers from the element up to documentElement for WCAG contrast calculation.
@@ -687,6 +710,16 @@ export class Inspector extends EventEmitter<InspectorEvents> {
     }>('Page.getLayoutMetrics')
     const scroll = pagePoint(cssVisualViewport.pageX, cssVisualViewport.pageY)
     return { x: scroll.x, y: scroll.y }
+  }
+
+  /**
+   * The words a person can see in the element (VISIBLE_WORDS); none when it can't say within
+   * VISIBLE_WORDS_MS, as a busy page may not: the microphone waits for them.
+   */
+  async visibleWords(backendNodeId: number): Promise<string[]> {
+    const words = this.callOn(backendNodeId, VISIBLE_WORDS).then(hintWords, () => [])
+    const late = new Promise<string[]>((resolve) => setTimeout(resolve, VISIBLE_WORDS_MS, []))
+    return Promise.race([words, late])
   }
 
   /**

@@ -132,6 +132,8 @@ const api: GuiApi = {
   voiceAudio: send(Send.voiceAudio),
   voiceCaptureFailed: send(Send.voiceCaptureFailed),
   onVoiceCapture: (cb) => subscribe(Events.voiceCapture, cb),
+  voiceComment: send(Send.voiceComment),
+  onPickVoice: (cb) => subscribe(Events.pickVoice, cb),
   toggleSelect: send(Send.toggleSelect),
   stopSelecting: send(Send.stopSelecting),
   pickHover: send(Send.pickHover),

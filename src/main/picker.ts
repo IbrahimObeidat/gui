@@ -23,6 +23,7 @@ import type {
   Rect,
   VariationsBar,
 } from '../shared/types'
+import type { PickVoice } from '../shared/voice'
 import { PANEL_MARGIN } from './chat-presentation'
 import { glideMs } from './input-pace'
 import type { HoverLabel, Inspector } from './inspector'
@@ -210,6 +211,14 @@ export class Picker {
     if (this.comments === on) return
     this.comments = on
     this.schedule()
+  }
+
+  /**
+   * What a pick's field shows of Voice mode's comment (main/voice.ts), sent as it changes: the
+   * words and the level come often, and need nothing measured.
+   */
+  showVoice(voice: PickVoice | null) {
+    if (!this.view.webContents.isDestroyed()) this.view.webContents.send(Events.pickVoice, voice)
   }
 
   /**

@@ -12,6 +12,7 @@ import type {
   Rect,
   VariationsBar,
 } from '../../../shared/types'
+import type { PickVoice } from '../../../shared/voice'
 import { gui } from '../lib/api'
 import { cn } from '../lib/cn'
 import { ChevronLeft, ChevronRight, X } from '../lib/icons'
@@ -70,6 +71,16 @@ export function PickOverlay() {
   const sentNoteEditing = useRef(false)
   /** A comment on its way into the chat: Return again doesn't send it twice */
   const sendingComment = useRef(false)
+  /** Voice mode's comment, said into a pick's field (main/voice.ts) */
+  const [voice, setVoice] = useState<PickVoice | null>(null)
+  const voiceRef = useRef(voice)
+  voiceRef.current = voice
+  /** A comment is being said into pick `id`'s field, or waits to go from there. */
+  const saying = (id: string | null) => {
+    const current = voiceRef.current
+    if (!id || current?.id !== id) return false
+    return current.field.state === 'listening' || current.field.state === 'sending'
+  }
   const press = useRef<{ start: Point; dragging: boolean; second: boolean } | null>(null)
   /**
    * Where a click last picked, and when: a second click there within the double-click
@@ -89,6 +100,24 @@ export function PickOverlay() {
   const pending = useRef<{ at: Point | null; frame: number | null }>({ at: null, frame: null })
 
   useEffect(() => gui.onPickState(setState), [])
+
+  // Voice mode's comment in a field: held words become the field's to fix; with nothing said
+  // the field closes, and the pick stays.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: dismissNote reads editingRef, and without saving reads nothing else.
+  useEffect(
+    () =>
+      gui.onPickVoice((next) => {
+        const open = next !== null && next.id === editingRef.current.id
+        if (next?.field.state === 'closed') {
+          setVoice(null)
+          if (open) dismissNote(false)
+          return
+        }
+        setVoice(next)
+        if (open && next.field.state === 'held') setDraft(next.field.text)
+      }),
+    [],
+  )
 
   // A new run of picking has no click before it to make a double-click with, and leaving
   // picking clears any in-progress drag or inline note state.
@@ -156,6 +185,8 @@ export function PickOverlay() {
   const openNote = (id: string) => {
     if (id === 'pending') return
     const current = editingRef.current
+    // A comment being said goes now, as at a click on the next thing.
+    if (current.id !== id && saying(current.id)) gui.voiceComment('send')
     if (current.id && current.id !== id) {
       const prev = state.picked.find((each) => each.id === current.id)
       if (current.draft.trim() !== (prev?.note ?? '')) {
@@ -185,14 +216,15 @@ export function PickOverlay() {
 
   /**
    * The words go into the chat as a message, with everything picked; the field closes once
-   * the chat takes them. Nothing typed, it closes and the pick stays.
+   * the chat takes them. Nothing typed, it closes and the pick stays. `spoken`: they were
+   * said aloud (Voice mode), and held in the field to fix.
    */
-  const sendComment = (id: string, value: string, other: boolean) => {
+  const sendComment = (id: string, value: string, other: boolean, spoken: boolean) => {
     if (!value.trim()) return saveNote(id, value)
     if (sendingComment.current) return
     sendingComment.current = true
     void gui
-      .sendPageComment(value, { other })
+      .sendPageComment(value, { other, spoken })
       .then((taken) => {
         if (taken && editingRef.current.id === id) setEditingId(null)
       })
@@ -224,10 +256,12 @@ export function PickOverlay() {
     const second = secondClick(start)
     const open = editingRef.current.id
     if (open !== null) {
-      // What's typed stays on its pick as a note. Where the tab has a chat the press goes on
-      // (a pick, a drag, a double-click's second), so the next comment starts at once; over
-      // the field's own element a click only closes it, as picking that again would drop it.
-      // Elsewhere a press only closes the note.
+      // A comment being said goes at once, with what's picked so far. What's typed stays on
+      // its pick as a note. Where the tab has a chat the press goes on (a pick, a drag, a
+      // double-click's second), so the next comment starts at once; over the field's own
+      // element a click only closes it, as picking that again would drop it. Elsewhere a press
+      // only closes the note.
+      if (saying(open)) gui.voiceComment('send')
       dismissNote(true)
       // Its own: inside its box, unless the pointer was last over something else in there.
       // An area isn't dropped by a click in it, which picks what's there.
@@ -414,13 +448,22 @@ export function PickOverlay() {
           room={view}
           value={draft}
           mode={noteFieldMode(state)}
+          voice={voice?.id === editingPick.id ? voice.field : null}
           onChange={(value) => {
             setDraft(value)
             gui.setPickNoteDraft({ id: editingPick.id, text: value })
           }}
           onSave={(note) => saveNote(editingPick.id, note)}
           onSubmit={(note) => submitNote(editingPick.id, note)}
-          onComment={(text, other) => sendComment(editingPick.id, text, other)}
+          onComment={(text, other) =>
+            sendComment(
+              editingPick.id,
+              text,
+              other,
+              voice?.id === editingPick.id && voice.field.state === 'held',
+            )
+          }
+          onVoice={(action) => gui.voiceComment(action)}
           onCancel={() => dismissNote(false)}
           onRemove={() => {
             gui.setPickNoteDraft(null)

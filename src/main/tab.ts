@@ -112,7 +112,7 @@ import {
   viewportSpec,
   type WorkspaceApp,
 } from '../shared/types'
-import type { VoiceCaptureFailure, VoiceField } from '../shared/voice'
+import type { VoiceAction, VoiceCaptureFailure } from '../shared/voice'
 import { QUESTION_KIND } from './agent-protocol'
 import { agentHealth } from './agent-status'
 import { AgentViewport, viewportForWidth } from './agent-viewport'
@@ -532,17 +532,21 @@ export class ProjectTab implements ChatPanelOwner {
       const generation = resources.generation
       return () => this.resources === resources && resources.stillCurrent(generation)
     },
-    show: (field) => this.showVoice(field),
-    close: () => this.showVoice(null),
+    // In its pick's field, the pick overlay's.
+    show: (field) => {
+      const id = this.voicePick
+      this.picker.showVoice(field && id ? { id, field } : null)
+    },
     // The window's page, even once another tab is in sight: it closes the microphone too.
     capture: (capture) => {
       const { win } = this.host
       if (!win.isDestroyed()) sendCapture(win.webContents, capture)
     },
-    send: (text) => this.sendSpoken(text),
+    // As a comment typed at the page goes, said aloud.
+    send: (text) => this.sendPageComment(text, { spoken: true }),
   })
-  /** What the comment field shows of the comment being said */
-  voiceField: VoiceField | null = null
+  /** The pick whose field Voice mode's comment is said into; null when there's none */
+  private voicePick: string | null = null
   private readonly stopVoiceAvailability = onVoiceAvailability(() =>
     this.patchPreview({ voiceUnavailable: voiceUnavailable() }),
   )
@@ -3678,7 +3682,9 @@ export class ProjectTab implements ChatPanelOwner {
    */
   async toggleVoice() {
     if (this.state.preview.voice) {
-      this.voice.end()
+      // Design mode stays on, so words already said still go.
+      this.voice.end({ sendFinished: true })
+      this.voicePick = null
       this.patchPreview({ voice: false })
       return
     }
@@ -3691,6 +3697,33 @@ export class ProjectTab implements ChatPanelOwner {
   private voiceBlocked() {
     const { preview, remote } = this.state
     return preview.voiceUnavailable !== null || remote !== null || preview.target !== 'web'
+  }
+
+  /**
+   * A pick on the page, in Voice mode: the microphone opens for its comment, with the words a
+   * person can see in it to expect (never a form field's).
+   */
+  private async beginVoice(id: string, node: number | undefined) {
+    // What was being said at the last pick went at the click (the overlay's `send`).
+    this.voice.cancel()
+    this.voicePick = id
+    const hints = node === undefined ? [] : await this.inspector.visibleWords(node)
+    // Its field closed, or the next pick came, while the page was read.
+    if (this.voicePick !== id || !this.state.preview.voice) return
+    this.voice.begin(hints)
+  }
+
+  /** Return (`send`), or a click in the field (`hold`), while a comment is said into it */
+  voiceComment(action: VoiceAction) {
+    if (!this.state.preview.voice) return
+    if (action === 'send') this.voice.sendNow()
+    else this.voice.hold()
+  }
+
+  /** The field Voice mode's comment was said into closed, or shows another pick: it's done. */
+  private voiceFieldGone() {
+    this.voicePick = null
+    this.voice.cancel()
   }
 
   /** What the microphone heard for comment `hold`; false when nothing here listens for it */
@@ -3710,19 +3743,10 @@ export class ProjectTab implements ChatPanelOwner {
     return this.state.preview.voice && this.voice.cancel()
   }
 
-  private showVoice(field: VoiceField | null) {
-    this.voiceField = field
-  }
-
-  /** The words of a comment said aloud go into the chat, with what's picked. */
-  private sendSpoken(_text: string) {
-    return false
-  }
-
   /** The opening closes: nothing said goes, and the microphone closes. */
   private dropVoice() {
     this.voice.dispose()
-    this.voiceField = null
+    this.voicePick = null
     if (this.state.preview.voice)
       this.state = { ...this.state, preview: { ...this.state.preview, voice: false } }
   }
@@ -3815,13 +3839,17 @@ export class ProjectTab implements ChatPanelOwner {
 
   setPickNoteEditing(editing: boolean) {
     // The popover closed without saving (Esc): what was typed goes with it.
-    if (!editing) this.activeNoteDraft = null
+    if (!editing) {
+      this.activeNoteDraft = null
+      this.voiceFieldGone()
+    }
     this.picker.setNoteEditing(editing)
   }
 
   /** What's typed in the open note popover; null once it closes or saves. */
   setPickNoteDraft(draft: { id: string; text: string } | null) {
     this.activeNoteDraft = draft
+    if (draft && this.voicePick !== null && draft.id !== this.voicePick) this.voiceFieldGone()
   }
 
   /**
@@ -4694,8 +4722,11 @@ export class ProjectTab implements ChatPanelOwner {
           this.panel.dodge(picked.rect, bounds, scale)
         }
       }
-      if (pending) this.picker.requestNote(picked.id)
-      else if (this.phonePicked.has(picked.id)) {
+      if (pending) {
+        this.picker.requestNote(picked.id)
+        // The phone's picks are typed: Voice mode hears the page's.
+        if (this.state.preview.voice) void this.beginVoice(picked.id, elementNode)
+      } else if (this.phonePicked.has(picked.id)) {
         this.phonePrompt = { id: picked.id, seq: ++this.phonePromptSeq }
         this.syncPhonePicks()
       }
@@ -6746,10 +6777,12 @@ export class ProjectTab implements ChatPanelOwner {
     // A page on screen again is live: the picture of the stopped one goes.
     if (patch.visible || patch.url === null) patch = { ...patch, still: null }
     // Voice mode is Design mode with the microphone, on the web page: it ends with either.
-    // Words already said go first, with what's picked.
+    // Words already said go first, with what's picked, while Design mode stays on; once it's
+    // off the chat takes no comment, and they're dropped.
     const next = { ...this.state.preview, ...patch }
     if (this.state.preview.voice && next.voice && (!next.selecting || next.target !== 'web')) {
-      this.voice.end()
+      this.voice.end({ sendFinished: next.selecting })
+      this.voicePick = null
       patch = { ...patch, voice: false }
     }
     this.patch({ ...also, preview: { ...this.state.preview, ...patch } })
