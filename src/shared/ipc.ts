@@ -49,6 +49,7 @@ import type {
   WhileWorking,
   WindowState,
 } from './types'
+import type { VoiceCapture, VoiceCaptureFailure } from './voice'
 
 /** Renderer → main, request/response */
 export const Invoke = {
@@ -149,6 +150,9 @@ export const Send = {
   setPreviewTarget: 'preview:target',
   watchDevice: 'device:watch',
   deviceInput: 'device:input',
+  toggleVoice: 'preview:voice',
+  voiceAudio: 'voice:audio',
+  voiceCaptureFailed: 'voice:capture-failed',
   toggleSelect: 'preview:select',
   stopSelecting: 'preview:select-stop',
   pickHover: 'pick:hover',
@@ -300,6 +304,7 @@ export const Events = {
   recordingAttach: 'recording:attach',
   recordingUpdate: 'recording:update',
   recordingCursor: 'recording:cursor',
+  voiceCapture: 'voice:capture',
   chatFloat: 'chat:float',
   /** The chat mid-way between the floating card and the sidebar (`ChatShape`) */
   chatShape: 'chat:shape',
@@ -593,6 +598,17 @@ export interface GuiApi {
   watchDevice(session: string): void
   /** Dropped unless `session` is the phone shown and it's running; the chrome only */
   deviceInput(session: string, input: DeviceInput): void
+  /**
+   * Voice mode: Design mode with the microphone (shared/voice.ts). On, it turns Design mode on;
+   * off, Design mode stays.
+   */
+  toggleVoice(): void
+  /** What the microphone heard for comment `hold`: 16 kHz mono 16-bit PCM; the chrome only */
+  voiceAudio(hold: number, pcm: Uint8Array): void
+  /** The microphone couldn't be captured for a comment; the chrome only */
+  voiceCaptureFailed(failure: VoiceCaptureFailure): void
+  /** Main opens the microphone for a comment, or closes it; the chrome only */
+  onVoiceCapture(cb: (capture: VoiceCapture) => void): Unsubscribe
   toggleSelect(): void
   /** Ends element picking (the chat bubble's click, Esc over the preview) */
   stopSelecting(): void

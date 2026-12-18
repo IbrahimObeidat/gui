@@ -112,6 +112,7 @@ import {
   viewportSpec,
   type WorkspaceApp,
 } from '../shared/types'
+import type { VoiceCaptureFailure, VoiceField } from '../shared/voice'
 import { QUESTION_KIND } from './agent-protocol'
 import { agentHealth } from './agent-status'
 import { AgentViewport, viewportForWidth } from './agent-viewport'
@@ -249,6 +250,7 @@ import {
 import { currentOffer, updateOffer } from './updates'
 import { Variations } from './variations'
 import { placePreview, ViewportEmulation, type Zoom, zoomed } from './viewport'
+import { onVoiceAvailability, sendCapture, VoiceMode, voiceUnavailable } from './voice'
 import { recordTestSound, WaitingNotice } from './waiting-notice'
 import { isPublicWebsite, LOCAL_ADDRESS } from './web-session'
 import { Website, type WebsiteHooks } from './website'
@@ -523,6 +525,23 @@ export class ProjectTab implements ChatPanelOwner {
   private placement: Rect = { x: 0, y: 0, width: 0, height: 0 }
   state: TabState
   resources = this.createProjectResources()
+  /** Voice mode's comment being said at the page, from its pick until it goes (main/voice.ts) */
+  private readonly voice = new VoiceMode({
+    opening: () => {
+      const resources = this.resources
+      const generation = resources.generation
+      return () => this.resources === resources && resources.stillCurrent(generation)
+    },
+    show: (field) => this.showVoice(field),
+    // The window's page, even once another tab is in sight: it closes the microphone too.
+    capture: (capture) => sendCapture(this.host.win.webContents, capture),
+    send: (text) => this.sendSpoken(text),
+  })
+  /** What the comment field shows of the comment being said */
+  voiceField: VoiceField | null = null
+  private readonly stopVoiceAvailability = onVoiceAvailability(() =>
+    this.patchPreview({ voiceUnavailable: voiceUnavailable() }),
+  )
 
   private createProjectResources() {
     return new ProjectResources({
@@ -797,6 +816,8 @@ export class ProjectTab implements ChatPanelOwner {
         frame: null,
         zoom: 1,
         selecting: false,
+        voice: false,
+        voiceUnavailable: voiceUnavailable(),
         phonePicks: NO_PHONE_PICKS,
         rulers: getPrefs().rulers,
         selectable: false,
@@ -2695,6 +2716,7 @@ export class ProjectTab implements ChatPanelOwner {
 
   private disposeProjectResources() {
     const root = this.projectRoot
+    this.dropVoice()
     this.stopSelecting()
     this.agentViewport.restore(false)
     // A website the project's agent opened goes with it, and its session is cleared.
@@ -3640,6 +3662,64 @@ export class ProjectTab implements ChatPanelOwner {
     board.setOpen(id)
     this.fitFrame(id)
     return false
+  }
+
+  // Voice mode
+
+  /**
+   * Voice mode is Design mode with the microphone: on, it turns Design mode on (opening the
+   * canvas's frame to pick in, as ⌘D does); off, Design mode stays. Only on the web page of
+   * a project or canvas, and only where this computer can hear.
+   */
+  async toggleVoice() {
+    if (this.state.preview.voice) {
+      this.voice.end()
+      this.patchPreview({ voice: false })
+      return
+    }
+    if (this.voiceBlocked()) return
+    if (!this.state.preview.selecting) await this.toggleSelect()
+    if (!this.state.preview.selecting || this.voiceBlocked()) return
+    this.patchPreview({ voice: true })
+  }
+
+  private voiceBlocked() {
+    const { preview, remote } = this.state
+    return preview.voiceUnavailable !== null || remote !== null || preview.target !== 'web'
+  }
+
+  /** What the microphone heard for comment `hold`; false when nothing here listens for it */
+  voiceAudio(hold: number, pcm: Uint8Array) {
+    return this.voice.audio(hold, pcm)
+  }
+
+  voiceCaptureFailed(failure: VoiceCaptureFailure) {
+    this.voice.captureFailed(failure.hold, failure.reason)
+  }
+
+  /**
+   * Esc: throws away the comment being said, or waiting to go. False when nothing was, so Esc
+   * goes on to end Design mode, and Voice mode with it.
+   */
+  cancelVoice() {
+    return this.state.preview.voice && this.voice.cancel()
+  }
+
+  private showVoice(field: VoiceField | null) {
+    this.voiceField = field
+  }
+
+  /** The words of a comment said aloud go into the chat, with what's picked. */
+  private sendSpoken(_text: string) {
+    return false
+  }
+
+  /** The opening closes: nothing said goes, and the microphone closes. */
+  private dropVoice() {
+    this.voice.dispose()
+    this.voiceField = null
+    if (this.state.preview.voice)
+      this.state = { ...this.state, preview: { ...this.state.preview, voice: false } }
   }
 
   // Selection
@@ -6660,6 +6740,13 @@ export class ProjectTab implements ChatPanelOwner {
     const { visible, selecting } = this.state.preview
     // A page on screen again is live: the picture of the stopped one goes.
     if (patch.visible || patch.url === null) patch = { ...patch, still: null }
+    // Voice mode is Design mode with the microphone, on the web page: it ends with either.
+    // Words already said go first, with what's picked.
+    const next = { ...this.state.preview, ...patch }
+    if (this.state.preview.voice && next.voice && (!next.selecting || next.target !== 'web')) {
+      this.voice.end()
+      patch = { ...patch, voice: false }
+    }
     this.patch({ ...also, preview: { ...this.state.preview, ...patch } })
     const preview = this.state.preview
     this.resources.chat?.setCanSelect(this.canSelect)
@@ -6727,6 +6814,7 @@ export class ProjectTab implements ChatPanelOwner {
     nodeRuntime.off('change', this.onNodeRuntime)
     developerTools.off('change', this.onDeveloperTools)
     updateOffer.off('change', this.onUpdateReady)
+    this.stopVoiceAvailability()
     this.morph.dispose()
     if (this.rehighlightTimer) clearTimeout(this.rehighlightTimer)
     this.clearGuideEnd()

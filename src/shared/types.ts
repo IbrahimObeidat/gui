@@ -535,6 +535,13 @@ export interface PreviewState {
    */
   zoom: number
   selecting: boolean
+  /**
+   * Voice mode (shared/voice.ts): Design mode with the microphone, so on only while
+   * `selecting` is, on the web page
+   */
+  voice: boolean
+  /** Why Voice mode can't be used on this computer, for its button; null when it can */
+  voiceUnavailable: string | null
   /** While selecting on a phone: what's been picked there, in points, and whether one is being read */
   phonePicks: PhonePicks
   /** The rulers are on (⇧R, View → Rulers): Gui's pref, the same in every tab */

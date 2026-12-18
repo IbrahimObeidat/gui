@@ -53,14 +53,16 @@ export const MAX_RECORDING_AUDIO_BYTES = 8 * 1024 * 1024
  * Voice mode (shared/voice.ts): how long one comment said aloud may go on, after which it
  * stops as if they'd gone quiet; what's read from the transcriber while it hears one comment,
  * and one line of it (past the first it stops listening, a longer line is skipped); the
- * characters kept of what's heard; and the most audio one message from the window's page
- * carries, a second of it.
+ * characters kept of what's heard; the most audio one message from the window's page
+ * carries, a second of it; and the most audio waiting for a transcriber that stopped reading
+ * (a whole comment's worth), past which more is dropped.
  */
 export const MAX_VOICE_COMMENT_MS = 120_000
 export const MAX_VOICE_OUTPUT_BYTES = 8 * 1024 * 1024
 export const MAX_VOICE_LINE_BYTES = 64 * 1024
 export const MAX_VOICE_TEXT_CHARS = 10_000
 export const MAX_VOICE_CHUNK_BYTES = 32_000
+export const MAX_VOICE_PENDING_BYTES = 4 * 1024 * 1024
 
 /** Images attached to one chat message: the composer stops there, and main accepts no more. */
 export const MAX_IMAGES = 6

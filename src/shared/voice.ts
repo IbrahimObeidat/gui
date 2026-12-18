@@ -26,25 +26,44 @@ export const VOICE_CHUNK_SAMPLES = 1600
  * What the comment field shows while a comment is said into it, or null when nothing is.
  * - `listening`: the microphone is on; `settled` is heard for sure, `guess` may still change,
  *   `level` is how loud it is, 0 to 1.
- * - `sending`: the microphone is off and the words go when the wait (VOICE_WAIT_MS) runs out.
- * - `model`: this computer is getting the speech model for the language; the next comment is
- *   heard once it's here.
- * - `note`: why nothing can be heard, such as the microphone being off for Gui.
+ * - `sending`: the microphone is off, and the words go into the chat when the wait
+ *   (VOICE_WAIT_MS) runs out.
+ * - `held`: a click in the field stopped the microphone; the words are there to fix, and
+ *   Return sends them, still as said aloud.
+ * - `note`: why nothing is heard, such as the microphone being off for Gui, or the speech
+ *   model on its way.
  */
 export type VoiceField =
   | { state: 'listening'; settled: string; guess: string; level: number }
   | { state: 'sending'; text: string }
-  | { state: 'model'; ready: boolean }
+  | { state: 'held'; text: string }
   | { state: 'note'; message: string }
 
-/** Main → the window's page: capture the microphone for comment `hold`, or stop (null). */
-export type VoiceCapture = { hold: number } | null
+/**
+ * Main → the window's page: capture the microphone for comment `hold` (`listen`), or stop
+ * capturing for it. Each comment has its own number, in every tab.
+ */
+export interface VoiceCapture {
+  hold: number
+  listen: boolean
+}
 
-/** The window's page → main: why it couldn't capture the microphone for comment `hold`. */
+/**
+ * The window's page → main: why it couldn't capture the microphone for comment `hold`.
+ * `denied`: the microphone is off for Gui; `missing`: there's none; `failed`: anything else.
+ */
 export interface VoiceCaptureFailure {
   hold: number
-  /** `denied`: the microphone is off for Gui; otherwise what went wrong, in words */
-  reason: 'denied' | string
+  reason: 'denied' | 'missing' | 'failed'
+}
+
+export function isVoiceCaptureFailure(value: unknown): value is VoiceCaptureFailure {
+  if (!value || typeof value !== 'object') return false
+  const { hold, reason } = value as Record<string, unknown>
+  return (
+    Number.isSafeInteger(hold) &&
+    (reason === 'denied' || reason === 'missing' || reason === 'failed')
+  )
 }
 
 /** One line of what the transcriber prints: it's listening, or what it's heard so far. */

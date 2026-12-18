@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import { z } from 'zod'
 import { THIS_COMPUTER, YOUR_COMPUTER } from '../shared/platform'
-import { type ChildProcess, spawnProcess } from './process'
+import { spawnProcess } from './process'
 
 /**
  * Transcribes a narrated recording's audio on this Mac with Apple's SpeechAnalyzer
@@ -71,40 +71,56 @@ export function transcriptionUnavailable(): string | null {
 
 /** The model download can be large; the helper gives up rather than run on. */
 const PREPARE_TIMEOUT_MS = 15 * 60_000
-let preparing: ChildProcess | null = null
+let preparing: Promise<boolean> | null = null
 let prepared = false
 
 /**
- * Gets this Mac's speech model for the user's language before the first narrated clip needs
- * it: the system downloads it once and keeps it. Runs once a launch (again if it failed),
- * and stops when Gui quits.
+ * Gets this Mac's speech model for the user's language before the first narrated clip, or the
+ * first comment said aloud, needs it: the system downloads it once and keeps it. Runs once a
+ * launch (again if it failed), and stops when Gui quits. Resolves with whether the model is here.
  */
-export function prepareTranscription(helper = transcriberPath()) {
-  if (preparing || prepared || transcriptionUnavailable()) return
-  const child = spawnProcess(helper, ['--prepare'], {
-    stdio: 'ignore',
-    timeout: PREPARE_TIMEOUT_MS,
-    killSignal: 'SIGKILL',
+export function prepareTranscription(helper = transcriberPath()): Promise<boolean> {
+  if (prepared) return Promise.resolve(true)
+  if (transcriptionUnavailable()) return Promise.resolve(false)
+  if (preparing) return preparing
+  const getting = new Promise<boolean>((resolve) => {
+    const child = spawnProcess(helper, ['--prepare'], {
+      stdio: 'ignore',
+      timeout: PREPARE_TIMEOUT_MS,
+      killSignal: 'SIGKILL',
+    })
+    const stop = () => child.kill('SIGKILL')
+    app.once('will-quit', stop)
+    let over = false
+    const done = (ok: boolean) => {
+      if (over) return
+      over = true
+      if (preparing === getting) preparing = null
+      prepared = ok
+      app.off('will-quit', stop)
+      resolve(ok)
+    }
+    child.once('error', (error) => {
+      console.error('[gui] could not get the speech model ready', error)
+      done(false)
+    })
+    child.once('close', (code) => done(code === 0))
   })
-  preparing = child
-  const stop = () => child.kill('SIGKILL')
-  app.once('will-quit', stop)
-  const done = (ok: boolean) => {
-    if (preparing !== child) return
-    preparing = null
-    prepared = ok
-    app.off('will-quit', stop)
-  }
-  child.once('error', (error) => {
-    console.error('[gui] could not get the speech model ready', error)
-    done(false)
-  })
-  child.once('close', (code) => done(code === 0))
+  preparing = getting
+  return getting
 }
+
+/** Why the transcriber can't be used, when its file is missing from this copy of Gui */
+export const TRANSCRIBER_MISSING = 'The transcriber is missing from this copy of Gui.'
 
 const EXIT_MESSAGES: Record<number, string> = {
   3: `Speech transcription is unavailable on ${THIS_COMPUTER}.`,
   4: `Speech transcription doesn't support ${YOUR_COMPUTER}'s language yet.`,
+}
+
+/** What the transcriber's exit `code` means for the user, when it says it can't hear at all */
+export function transcriberExitMessage(code: number): string | null {
+  return EXIT_MESSAGES[code] ?? null
 }
 
 export async function transcribe(
@@ -138,8 +154,7 @@ export async function transcribe(
     })
     child.on('error', (error: NodeJS.ErrnoException) => {
       if (error.name === 'AbortError') reject(new TranscribeError('Transcription stopped.'))
-      else if (error.code === 'ENOENT')
-        reject(new TranscribeError('The transcriber is missing from this copy of Gui.'))
+      else if (error.code === 'ENOENT') reject(new TranscribeError(TRANSCRIBER_MISSING))
       else reject(error)
     })
     child.on('close', (exitCode) =>
