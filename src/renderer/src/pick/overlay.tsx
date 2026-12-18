@@ -31,6 +31,9 @@ import {
 import { measureSpacing, type SpacingMeasurement, sameBox } from './measure'
 import { noteFieldMode, PickNoteField } from './note-field'
 
+const within = (at: Point, rect: Rect) =>
+  at.x >= rect.x && at.y >= rect.y && at.x <= rect.x + rect.width && at.y <= rect.y + rect.height
+
 /** A double-click's second click, until main says the system's interval (picker.ts) */
 const SECOND_CLICK_MS = 400
 
@@ -223,8 +226,10 @@ export function PickOverlay() {
       // the field's own element a click only closes it, as picking that again would drop it.
       // Elsewhere a press only closes the note.
       dismissNote(true)
-      const own = state.picked.find((each) => each.id === open)
-      const onOwn = !!own && !!state.hover && sameBox(state.hover.rect, own.rect)
+      // Its own: inside its box, unless the pointer was last over something else in there.
+      // An area isn't dropped by a click in it, which picks what's there.
+      const own = state.picked.find((each) => each.id === open && each.kind === 'element')?.rect
+      const onOwn = !!own && within(start, own) && (!state.hover || sameBox(state.hover.rect, own))
       if (!state.chat || (onOwn && !second)) return
     }
     event.currentTarget.setPointerCapture(event.pointerId)

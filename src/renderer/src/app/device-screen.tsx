@@ -267,11 +267,11 @@ function AreaPick({
         if (event.button !== 0) return
         const start = pointAt(event)
         // What's typed stays on its pick as a note. With a chat the press goes on to pick, so
-        // the next comment starts at once; over the field's own pick it only closes the
+        // the next comment starts at once; over the field's own view it only closes the
         // field, as picking that again would drop it.
         if (editing && placed) {
           field.close(true)
-          if (!picks.chat || within(start, placed)) return
+          if (!picks.chat || (editing.kind === 'element' && within(start, placed))) return
         }
         event.currentTarget.setPointerCapture(event.pointerId)
         press.current = { start, dragging: false }

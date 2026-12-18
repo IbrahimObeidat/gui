@@ -4791,7 +4791,8 @@ export class ProjectTab implements ChatPanelOwner {
     const picked = selection.flatMap((each, i) => {
       if (!this.phonePicked.has(each.id)) return []
       const note = normalizePickNote(each.note)
-      return [{ id: each.id, number: i + 1, rect: each.rect, ...(note ? { note } : {}) }]
+      const kind = isRegion(each) ? ('region' as const) : ('element' as const)
+      return [{ id: each.id, number: i + 1, rect: each.rect, kind, ...(note ? { note } : {}) }]
     })
     if (!picked.some(({ id }) => id === this.phonePrompt?.id)) this.phonePrompt = null
     const { phonePicks } = this.state.preview
