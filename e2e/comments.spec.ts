@@ -143,6 +143,7 @@ test('a comment written at the page goes into the chat as a message, with what i
   await input.press('Shift+Enter')
   await input.pressSequentially('shorter')
   await expect(input).toHaveValue('make this\nshorter')
+  await session.shot('comment-field')
   const index = await turnCount(session)
   await input.press('Enter')
   const { turn, meta } = await session.waitForTurn(index)
@@ -174,6 +175,7 @@ test('a comment written at the page goes into the chat as a message, with what i
   await session.chat.evaluate(() => window.gui.expandChat())
   const sent = session.chat.locator(`[data-user-message="${turn.id}"]`)
   await expect(sent.locator('[data-pick-ref]')).toHaveText(['1Heading'])
+  await session.shot('comment-sent')
 })
 
 test('Esc, or Return with nothing typed, closes the field and keeps the pick; words typed stay on it when the next click picks', async ({

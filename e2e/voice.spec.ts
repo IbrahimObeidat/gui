@@ -206,6 +206,7 @@ test('Voice mode: words said at the page go into the chat as said aloud; Return,
     expect(echoOf(turn)).toMatch(SAID_ALOUD)
     expect(meta.selection).toEqual([])
     await expect(fieldOf(overlay)).toHaveCount(0)
+    await session.shot('voice-sent')
 
     // The tone reached the transcriber, and the microphone closed with the comment.
     const heard = join(doors, 'heard-bytes')
