@@ -1,17 +1,20 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type AgentId, CUSTOM_AGENT_PREFIX, isRegion } from '../src/shared/types'
+import type { Page } from '@playwright/test'
+import { type AgentId, CUSTOM_AGENT_PREFIX, isRegion, type Picked } from '../src/shared/types'
 import { electronExecutable, waitFor } from './helpers/env'
 import type { GuiSession } from './helpers/session'
 import { expect, test } from './helpers/test'
 
-// Voice mode (main/voice.ts): with it on, a click on the page opens the comment field and the
-// microphone, the words show there as they're heard, and a quiet spell sends them into the
-// chat as said aloud. Neither the microphone nor the speech model is touched: Chromium's fake
-// capture plays a recorded tone where the microphone would be (GUI_E2E_VOICE_AUDIO), nothing
-// plays aloud, and a stub that prints scripted words stands in for the transcriber
-// (GUI_E2E_VOICE_HELPER). Both doors work only under the e2e tests.
+// Voice mode (main/voice.ts, pick/note-field.tsx): with it on, a click on the page opens the
+// pick's comment field and the microphone; the words show in the field as they're heard, and a
+// quiet spell sends them into the chat as said aloud. Return sends at once, a click in the
+// field holds the words to fix, and Esc throws them away. Neither the microphone nor the
+// speech model is touched: Chromium's fake capture plays a recorded tone where the microphone
+// would be (GUI_E2E_VOICE_AUDIO), nothing plays aloud, and a stub that prints scripted words
+// stands in for the transcriber (GUI_E2E_VOICE_HELPER). Both doors work only under the e2e
+// tests.
 
 const AGENT: AgentId = `${CUSTOM_AGENT_PREFIX}Voice`
 
@@ -46,11 +49,14 @@ process.stdin.on('data', (chunk) => {
 const SAID = 'Make this heading bigger and a little bolder.'
 
 /**
- * The transcriber's stand-in: ready at once, then the words as a speaker's would come, then
- * nothing more, as if they'd gone quiet. Once Gui ends the audio it says the words settled,
- * counts what it heard (bytes, not the audio itself) beside itself, and exits 0.
+ * The transcriber's stand-in. It writes the words it was told to expect beside itself, one
+ * line a comment; then it's ready, and the words come as a speaker's would, then nothing more,
+ * as if they'd gone quiet. Once Gui ends the audio it counts what it heard (bytes, not the
+ * audio itself) beside itself, says the words again, settled, and exits 0.
  */
 const STUB = `#!/bin/sh
+here="$(dirname "$0")"
+printf '%s\\n' "$*" >> "$here/args"
 echo '{"ready":true}'
 sleep 0.4
 echo '{"text":"Make this","final":false}'
@@ -59,7 +65,7 @@ echo '{"text":"Make this heading bigger","final":false}'
 sleep 0.4
 echo '{"text":"${SAID}","final":true}'
 bytes=$(wc -c | tr -d ' ')
-echo "$bytes" > "$(dirname "$0")/heard-bytes"
+echo "$bytes" > "$here/heard-bytes"
 echo '{"text":"${SAID}","final":true}'
 `
 
@@ -104,12 +110,33 @@ async function chooseStandIn(session: GuiSession) {
   await waitFor(selected, 'the stand-in agent to be selected')
 }
 
-const centerOf = (box: { x: number; y: number; width: number; height: number }) => ({
-  x: box.x + box.width / 2,
-  y: box.y + box.height / 2,
-})
+const selection = async (session: GuiSession) => (await session.chatSnapshot()).meta.selection
+const turnCount = async (session: GuiSession) => (await session.chatSnapshot()).turns.length
+const tagsOf = (picks: Picked[]) => picks.map((picked) => (isRegion(picked) ? 'area' : picked.tag))
 
-test('a comment said at the page goes into the chat, as said aloud', async ({ launch }) => {
+type Turn = Awaited<ReturnType<GuiSession['waitForTurn']>>['turn']
+
+/** What the stand-in answered: the prompt's text, as the agent got it. */
+const echoOf = (turn: Turn) =>
+  turn.items.flatMap((item) => (item.kind === 'text' ? [item.text] : [])).join('')
+
+/** The line the agent gets right before words said aloud (prompt.ts `SPOKEN_LINE`) */
+const SAID_ALOUD = /The user said this message aloud, so a word in it may be misheard\./
+
+/** A pick's field on the page, the box its words show in, and what it says it's doing */
+const fieldOf = (overlay: Page) => overlay.locator('[data-pick-note-popover]')
+const inputOf = (overlay: Page) => overlay.locator('[data-pick-note-input]')
+const voiceOf = (overlay: Page) => overlay.locator('[data-pick-voice]')
+
+/** The stand-in transcriber's arguments, a line for each comment */
+const argsOf = (doors: string) =>
+  existsSync(join(doors, 'args'))
+    ? readFileSync(join(doors, 'args'), 'utf8').trim().split('\n')
+    : []
+
+test('Voice mode: words said at the page go into the chat as said aloud; Return, a click in the field, and Esc', async ({
+  launch,
+}) => {
   const doors = mkdtempSync(join(tmpdir(), 'gui-voice-e2e-'))
   try {
     const stub = join(doors, 'gui-transcribe')
@@ -124,6 +151,21 @@ test('a comment said at the page goes into the chat, as said aloud', async ({ la
     })
     await chooseStandIn(session)
     await session.waitForPreview()
+    // A sign-in form, whose typed words and password must never reach the transcriber.
+    const preview = await session.previewPage()
+    await preview.evaluate(() => {
+      const form = document.createElement('form')
+      form.id = 'sign-in'
+      form.style.padding = '24px'
+      form.innerHTML =
+        '<p>Sign in</p><label>Password <input type="password" value="hunter2"></label>' +
+        '<textarea>Draft words</textarea><p hidden>Hidden words</p>'
+      document.querySelector('main')?.append(form)
+      const line = document.createElement('p')
+      line.id = 'line'
+      line.textContent = 'One more line'
+      document.querySelector('main')?.append(line)
+    })
 
     // The button beside Design mode turns Voice mode on, and Design mode with it.
     const button = session.chrome.getByRole('button', { name: 'Voice mode' })
@@ -137,35 +179,82 @@ test('a comment said at the page goes into the chat, as said aloud', async ({ la
     const overlay = await session.pickPage()
     await overlay.getByRole('application', { name: 'Design mode' }).waitFor()
 
-    // A click on the heading picks it and opens the microphone; the words show at the page
-    // as they're heard.
-    const index = (await session.chatSnapshot()).turns.length
-    await session.overlayGesture(centerOf(await session.viewBox('h1')))
-    await expect(overlay.getByText('Make this heading bigger', { exact: false })).toBeVisible()
+    // A click on the heading picks it, opens its field and the microphone: the words show in
+    // the field as they're heard, beside the listening mark. The transcriber was told to expect
+    // the heading's words.
+    let index = await turnCount(session)
+    const heading = await session.viewBox('h1')
+    await session.overlayGesture({
+      x: heading.x + heading.width / 2,
+      y: heading.y + heading.height / 2,
+    })
+    await expect(fieldOf(overlay)).toHaveAttribute('data-pick-note-mode', 'comment')
+    await expect(voiceOf(overlay)).toHaveAttribute('data-pick-voice', 'listening')
+    await expect(inputOf(overlay)).toHaveValue(/Make this heading bigger/)
+    await expect(inputOf(overlay)).toHaveAttribute('readonly', '')
+    await expect(inputOf(overlay)).toBeFocused()
     await session.shot('voice-listening')
+    expect(argsOf(doors)[0]).toContain('--listen --hint Gui Vite fixture')
 
-    // Quiet for 2 s closes the microphone, and 1.5 s later the words go into the chat with
-    // the heading, the agent told they were said aloud.
-    const { turn } = await session.waitForTurn(index, 30_000)
+    // Quiet for 2 s closes the microphone; the field says the words are going, and 1.5 s later
+    // they go into the chat with the heading, the agent told they were said aloud.
+    await expect(voiceOf(overlay)).toHaveAttribute('data-pick-voice', 'sending')
+    let { turn, meta } = await session.waitForTurn(index, 30_000)
     expect(turn.status, turn.error ?? '').toBe('done')
-    expect(turn.prompt).toContain(SAID)
-    expect(turn.context.map((picked) => (isRegion(picked) ? 'area' : picked.tag))).toEqual(['h1'])
-    const answer = turn.items.flatMap((item) => (item.kind === 'text' ? [item.text] : [])).join('')
-    expect(answer).toMatch(/said aloud/i)
+    expect(turn.prompt).toBe(`[Selection 1] ${SAID}`)
+    expect(tagsOf(turn.context)).toEqual(['h1'])
+    expect(echoOf(turn)).toMatch(SAID_ALOUD)
+    expect(meta.selection).toEqual([])
+    await expect(fieldOf(overlay)).toHaveCount(0)
 
     // The tone reached the transcriber, and the microphone closed with the comment.
     const heard = join(doors, 'heard-bytes')
     await waitFor(() => existsSync(heard), 'the stand-in transcriber to finish')
     expect(Number(readFileSync(heard, 'utf8').trim())).toBeGreaterThan(16_000)
 
-    // Voice mode stays on for the next comment; Esc with nothing being said ends it, and
-    // Design mode with it.
+    // On the form, the transcriber expects the words a person sees there, never a field's.
+    // A click in the field holds the words heard so far: the microphone stops, and they're
+    // the field's to fix. Return sends them, still as said aloud.
+    index = await turnCount(session)
+    const form = await session.viewBox('#sign-in')
+    await session.overlayGesture({ x: form.x + 8, y: form.y + 8 })
+    await expect(inputOf(overlay)).toHaveValue(/Make this/)
+    const formArgs = argsOf(doors)[1] ?? ''
+    expect(formArgs).toContain('--hint Sign in')
+    expect(formArgs).toContain('--hint Password')
+    expect(formArgs).not.toContain('hunter2')
+    expect(formArgs).not.toContain('Draft words')
+    expect(formArgs).not.toContain('Hidden words')
+    await inputOf(overlay).click()
+    await expect(voiceOf(overlay)).toHaveCount(0)
+    await expect(inputOf(overlay)).not.toHaveAttribute('readonly', '')
+    const held = await inputOf(overlay).inputValue()
+    await inputOf(overlay).press('End')
+    await inputOf(overlay).pressSequentially(' please')
+    await inputOf(overlay).press('Enter')
+    ;({ turn, meta } = await session.waitForTurn(index, 30_000))
+    expect(turn.prompt).toBe(`[Selection 1] ${held} please`)
+    expect(tagsOf(turn.context)).toEqual(['form'])
+    expect(echoOf(turn)).toMatch(SAID_ALOUD)
+
+    // Esc throws the words away and closes the field; the pick stays, and nothing goes.
+    index = await turnCount(session)
+    const line = await session.viewBox('#line')
+    await session.overlayGesture({ x: line.x + 4, y: line.y + line.height / 2 })
+    await expect(inputOf(overlay)).toHaveValue(/Make this/)
+    await inputOf(overlay).press('Escape')
+    await expect(fieldOf(overlay)).toHaveCount(0)
+    expect(tagsOf(await selection(session))).toEqual(['p'])
+    expect(await turnCount(session)).toBe(index)
     expect((await session.state()).preview.voice).toBe(true)
+
+    // Esc again, with nothing being said, ends Voice mode, and Design mode with it.
     await overlay.keyboard.press('Escape')
     await waitFor(async () => {
       const { preview } = await session.state()
       return !preview.voice && !preview.selecting
     }, 'Voice mode to end')
+    await expect(button).toHaveAttribute('aria-pressed', 'false')
   } finally {
     rmSync(doors, { recursive: true, force: true })
   }
