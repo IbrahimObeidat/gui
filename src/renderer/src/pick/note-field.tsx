@@ -30,6 +30,23 @@ export function noteFieldMode({
   return autoNote ? 'remote' : 'note'
 }
 
+/** What the field says as `mode`: its name, its placeholder, its limit, the keys under it. */
+export function noteFieldText(mode: NoteFieldMode, number: number) {
+  const comment = mode === 'comment'
+  const shiftEnter = comment ? 'New line' : mode === 'note' ? null : 'Add more'
+  return {
+    label: comment ? `Comment on selection ${number}` : `Note for selection ${number}`,
+    placeholder: comment ? 'Add a comment…' : 'Add a note…',
+    // A comment goes to the chat, whose box has no limit; a note keeps a note's.
+    maxLength: comment ? undefined : MAX_PICK_NOTE_CHARS,
+    hints: [
+      { keys: ENTER_KEY, what: comment || mode === 'feedback' ? 'Send' : 'Save' },
+      ...(shiftEnter ? [{ keys: SHIFT_ENTER_KEY, what: shiftEnter }] : []),
+      { keys: ESCAPE_KEY, what: 'Close' },
+    ],
+  }
+}
+
 /** Width and estimated height of the field, for keeping it in the view. */
 const NOTE_POPOVER_WIDTH = 288
 const NOTE_POPOVER_HEIGHT = 120
@@ -75,7 +92,7 @@ export function PickNoteField({
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const comment = mode === 'comment'
   const canSubmit = mode === 'feedback' || mode === 'remote'
-  const label = comment ? `Comment on selection ${number}` : `Note for selection ${number}`
+  const { label, placeholder, maxLength, hints } = noteFieldText(mode, number)
 
   useEffect(() => {
     const el = inputRef.current
@@ -94,11 +111,6 @@ export function PickNoteField({
   }, [value])
 
   const stop = (event: ReactPointerEvent) => event.stopPropagation()
-  const hint = (keys: string[], what: string) => (
-    <span className="inline-flex items-center gap-1">
-      <Keys keys={keys} /> {what}
-    </span>
-  )
 
   return (
     <div
@@ -119,9 +131,8 @@ export function PickNoteField({
           ref={inputRef}
           data-pick-note-input=""
           rows={1}
-          // A comment goes to the chat, whose box has no limit; a note keeps a note's.
-          maxLength={comment ? undefined : MAX_PICK_NOTE_CHARS}
-          placeholder={comment ? 'Add a comment…' : 'Add a note…'}
+          maxLength={maxLength}
+          placeholder={placeholder}
           aria-label={label}
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -147,10 +158,11 @@ export function PickNoteField({
       </div>
       <div className="flex items-center justify-between gap-1.5 border-t-hairline border-line pt-1.5">
         <span className="flex items-center gap-1.5 whitespace-nowrap text-caption text-subtle select-none">
-          {hint(ENTER_KEY, comment || mode === 'feedback' ? 'Send' : 'Save')}
-          {comment && hint(SHIFT_ENTER_KEY, 'New line')}
-          {canSubmit && hint(SHIFT_ENTER_KEY, 'Add more')}
-          {hint(ESCAPE_KEY, 'Close')}
+          {hints.map(({ keys, what }) => (
+            <span key={what} className="inline-flex items-center gap-1">
+              <Keys keys={keys} /> {what}
+            </span>
+          ))}
         </span>
         {mode === 'remote' && (
           <span
