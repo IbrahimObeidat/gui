@@ -162,16 +162,21 @@ test('a comment written at the page goes into the chat as a message, with what i
   expect(header).toBeGreaterThan(message)
   expect(element).toBeGreaterThan(header)
 
-  // The pick went with it, off the page and out of the message box, whose words stay; Design
-  // Mode stays on.
+  // The pick went with it, off the page, and Design Mode stays on: with nothing picked, the
+  // floating chat is its bubble again (tab-chat-panel.ts `bubbled`).
   expect(meta.selection).toEqual([])
   await expect(input).toHaveCount(0)
   await expect(overlay.locator('[data-pick-badge]')).toHaveCount(0)
-  await expect(markers(session)).toHaveCount(0)
-  expect(await written(session)).toBe('Later: the footer')
   expect(await selecting(session)).toBe(true)
+  await expect(session.chat.getByRole('button', { name: 'Show chat' })).toBeVisible()
 
-  // In the chat it reads as a message from the box does: the pick as its chip.
+  // The bubble's click ends Design mode and brings the chat back: the message box kept its
+  // words, without the marker. In the chat the comment reads as a message from the box does:
+  // the pick as its chip.
+  await session.chrome.evaluate(() => window.gui.stopSelecting())
+  await waitFor(async () => !(await selecting(session)), 'design mode off')
+  await expect.poll(() => written(session)).toBe('Later: the footer')
+  await expect(markers(session)).toHaveCount(0)
   await session.chat.evaluate(() => window.gui.expandChat())
   const sent = session.chat.locator(`[data-user-message="${turn.id}"]`)
   await expect(sent.locator('[data-pick-ref]')).toHaveText(['1Heading'])
