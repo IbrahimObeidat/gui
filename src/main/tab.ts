@@ -534,7 +534,10 @@ export class ProjectTab implements ChatPanelOwner {
     },
     show: (field) => this.showVoice(field),
     // The window's page, even once another tab is in sight: it closes the microphone too.
-    capture: (capture) => sendCapture(this.host.win.webContents, capture),
+    capture: (capture) => {
+      const { win } = this.host
+      if (!win.isDestroyed()) sendCapture(win.webContents, capture)
+    },
     send: (text) => this.sendSpoken(text),
   })
   /** What the comment field shows of the comment being said */
