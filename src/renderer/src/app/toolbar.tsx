@@ -43,6 +43,7 @@ import {
   ImageDown,
   Laptop,
   MessageSquare,
+  Mic,
   Minus,
   Monitor,
   MousePointer,
@@ -108,7 +109,7 @@ const BOARD_GAP_MIN = 8
  * The order the project toolbar makes room in (toolbar-fit.ts): the viewport, Rulers and
  * Screenshot go into the "…" menu, then the update button drops its words, then the project
  * button drops the branch, then the
- * project's name, then Select. Back, Forward and Reload are the address field's own; Record and the chat
+ * project's name, then Voice, then Select. Back, Forward and Reload are the address field's own; Record and the chat
  * button always stay. Shortcuts are in the tooltips, never shown as keys here.
  */
 const PROJECT_STEPS: FitStep[] = [
@@ -118,6 +119,7 @@ const PROJECT_STEPS: FitStep[] = [
   { tool: 'update', to: 'compact' },
   { tool: 'branch', to: 'compact' },
   { tool: 'project', to: 'compact' },
+  { tool: 'voice', to: 'hidden' },
   { tool: 'select', to: 'hidden' },
 ]
 /** On a canvas's board */
@@ -134,6 +136,7 @@ const FRAME_STEPS: FitStep[] = [
   { tool: 'viewport', to: 'hidden' },
   { tool: 'screenshot', to: 'hidden' },
   { tool: 'reload', to: 'hidden' },
+  { tool: 'voice', to: 'hidden' },
   { tool: 'select', to: 'hidden' },
 ]
 
@@ -173,6 +176,9 @@ export function Toolbar({ state }: { state: WindowState }) {
   })
   const uncapturable = captureBlocked(preview, false, appUp(state), state.remote !== null)
   const capturable = uncapturable === null
+  // Voice mode's words go into Gui's chat, which a remote preview doesn't have.
+  const voiced = !state.remote
+  const unheard = voiceBlocked(preview, uncapturable)
   const shown = (tool: string) => fit(tool) !== 'hidden'
 
   if (state.board) return <BoardToolbar state={state} board={state.board} named={!tabbed} />
@@ -211,6 +217,7 @@ export function Toolbar({ state }: { state: WindowState }) {
       checked: preview.selecting,
       enabled: capturable,
     })
+  if (voiced && !shown('voice')) tools.push(voiceItem(preview, unheard))
   if (tools.length) section(...tools)
 
   const agentEdge = preview.agent !== null && !preview.frame && preview.target === 'web'
@@ -252,6 +259,7 @@ export function Toolbar({ state }: { state: WindowState }) {
             {shown('select') && (
               <SelectButton unavailable={uncapturable} selecting={preview.selecting} />
             )}
+            {voiced && shown('voice') && <VoiceButton unavailable={unheard} on={preview.voice} />}
             {state.remote &&
               (state.remote.pickedCount > 0 || state.remote.feedbackNotice != null) && (
                 <RemotePicksPill
@@ -273,6 +281,7 @@ export function Toolbar({ state }: { state: WindowState }) {
               items={more}
               onChoose={(id, button) => {
                 if (id === 'select') gui.toggleSelect()
+                else if (id === 'voice') gui.toggleVoice()
                 else if (id === 'rulers') gui.toggleRulers()
                 else if (id === 'screenshot') void screenshotUnder(button)
                 else chooseViewport(id)
@@ -592,6 +601,7 @@ function BoardToolbar({
   const { preview } = state
   const uncapturable = captureBlocked(preview, true)
   const capturable = uncapturable === null
+  const unheard = voiceBlocked(preview, uncapturable)
   const open = board.frames.find((frame) => frame.id === board.open)
   // The open frame's own size, a choice of its own when it's no device's (tab.ts fitFrame).
   const opened = open ? frameViewport(open) : null
@@ -654,6 +664,7 @@ function BoardToolbar({
               enabled: capturable,
             } as const,
           ]),
+      ...(shown('voice') ? [] : [voiceItem(preview, unheard)]),
     )
   } else {
     if (!shown('section') || !shown('tool'))
@@ -707,6 +718,7 @@ function BoardToolbar({
     if (id === 'reload') gui.reload()
     else if (id === 'screenshot') void screenshotUnder(button)
     else if (id === 'select') gui.toggleSelect()
+    else if (id === 'voice') gui.toggleVoice()
     else if (id === 'section') gui.boardAddSection(board.selection)
     else if (id === 'export') gui.boardExport(board.selection)
     else if (id === 'zoomOut') boardView.zoomBy(0.8)
@@ -813,6 +825,7 @@ function BoardToolbar({
               {shown('select') && (
                 <SelectButton unavailable={uncapturable} selecting={preview.selecting} />
               )}
+              {shown('voice') && <VoiceButton unavailable={unheard} on={preview.voice} />}
               <ScreenshotButton unavailable={uncapturable} hidden={!shown('screenshot')} />
             </div>
           )}
@@ -1063,6 +1076,45 @@ function SelectButton({
       title={unavailable ?? undefined}
       aria-disabled={unavailable !== null || undefined}
       onClick={() => unavailable === null && gui.toggleSelect()}
+    />
+  )
+}
+
+/**
+ * Why Voice mode can't be turned on here, or null: this computer can't hear, the preview
+ * shows a phone, or Design mode couldn't start either.
+ */
+function voiceBlocked(preview: PreviewState, uncapturable: string | null) {
+  if (preview.voiceUnavailable) return preview.voiceUnavailable
+  if (preview.target !== 'web') return NOT_ON_PHONE
+  return uncapturable
+}
+
+/** Voice mode in the "…" menu, under Design Mode; turning it off always works. */
+function voiceItem(preview: PreviewState, unavailable: string | null): ToolbarMenuItem {
+  return {
+    type: 'checkbox',
+    id: 'voice',
+    label: 'Voice Mode',
+    shortcut: 'voiceMode',
+    checked: preview.voice,
+    enabled: preview.voice || unavailable === null,
+  }
+}
+
+/** Voice mode: Design mode with the microphone, which turns Design mode on with it. */
+function VoiceButton({ unavailable, on }: { unavailable: string | null; on: boolean }) {
+  return (
+    <IconButton
+      label="Voice mode"
+      shortcut="voiceMode"
+      icon={Mic}
+      pressed={on}
+      activeTone="accent"
+      className={HIT_AREA}
+      title={unavailable ?? undefined}
+      aria-disabled={unavailable !== null || undefined}
+      onClick={() => (on || unavailable === null) && gui.toggleVoice()}
     />
   )
 }

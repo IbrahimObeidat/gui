@@ -14,6 +14,7 @@ import { useLayoutMorphs, useLayoutSlide, useSidebarSlides } from './layout-morp
 import { ShortcutsSheet } from './shortcuts-sheet'
 import { TabStrip } from './tab-strip'
 import { focusAddressBar, PreviewAgentPill, Toolbar } from './toolbar'
+import { captureVoice } from './voice-capture'
 
 export function App() {
   useWindowTooltips()
@@ -45,6 +46,8 @@ export function App() {
     [],
   )
   useEffect(() => gui.onPlaySound((sound) => playGuiSound(sound)), [])
+  // Voice mode's microphone, which main opens for each comment said at the page.
+  useEffect(() => captureVoice(), [])
   // ⇧R shows or hides the rulers (app/rulers.tsx); in the page, its preload hears it. Never
   // from a field that takes typing: a capital R there types.
   useEffect(() => {
