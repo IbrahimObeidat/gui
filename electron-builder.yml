@@ -134,10 +134,10 @@ mac:
     # to Gui and denies them unless Gui declares why it sends them and, under the hardened
     # runtime, has the apple-events entitlement (build/entitlements.mac.plist).
     NSAppleEventsUsageDescription: Commands run by your coding agent may control other apps.
-    # Narrated preview recordings: the user talks while recording, and Gui transcribes it on
+    # Narrated preview recordings and Voice mode: the user talks, and Gui turns it into words on
     # this Mac (native/transcribe) for the agent.
-    NSMicrophoneUsageDescription: Gui records your voice when you narrate a preview recording.
-    NSSpeechRecognitionUsageDescription: Gui transcribes your narration on this Mac for your coding agent.
+    NSMicrophoneUsageDescription: Gui hears your voice when you narrate a recording or talk in Voice mode.
+    NSSpeechRecognitionUsageDescription: Gui turns your narration and Voice mode comments into text on this Mac for your coding agent.
     # Folders open in Gui (the `gui` command, a folder dropped on the Dock icon) without
     # Gui becoming the default app for folders.
     CFBundleDocumentTypes:
