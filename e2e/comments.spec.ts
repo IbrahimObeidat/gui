@@ -125,8 +125,15 @@ const sameBox = (a: Box | null, b: Box) =>
   !!a &&
   [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height].every((d) => Math.abs(d) < 2)
 
-/** How opaque the field is drawn now, its fade and all. */
-const opacityOf = (field: Locator) => field.evaluate((box) => Number(getComputedStyle(box).opacity))
+/**
+ * How opaque the field is, once its way in and any fade have run: they're run out at once, as
+ * a hidden window draws seldom and its clock may not have moved.
+ */
+const opacityOf = (field: Locator) =>
+  field.evaluate((box) => {
+    for (const animation of box.getAnimations()) animation.finish()
+    return Number(getComputedStyle(box).opacity)
+  })
 
 /** From now, the overlay notes where the next press lands: in the field, or on the page. */
 const watchPress = (overlay: Page) =>
@@ -288,14 +295,19 @@ test('an empty field lets the pointer through: pointed at, it fades over what it
   expect(within(centerOf(drawnButton), await field.boundingBox())).toBe(true)
 
   // With nothing in it, pointed at, it fades, and the button under it is outlined as what a
-  // click would pick.
+  // click would pick; off it, it's whole again.
+  expect(await opacityOf(field)).toBe(1)
   await session.overlayPointer(button)
-  await expect.poll(() => opacityOf(field)).toBeLessThan(0.2)
+  await expect.poll(() => opacityOf(field)).toBeCloseTo(0.15, 2)
   const hover = overlay.locator('[data-outline="hover"]')
   await expect
     .poll(async () => sameBox(await hover.boundingBox(), drawnButton), { timeout: 10_000 })
     .toBe(true)
   await session.shot('field-see-through')
+  await session.overlayPointer(centerOf(heading))
+  await expect.poll(() => opacityOf(field)).toBe(1)
+  await session.overlayPointer(button)
+  await expect.poll(() => opacityOf(field)).toBeCloseTo(0.15, 2)
 
   // A click there is the page's: it picks the button, as if the field weren't there, and the
   // button's own field opens, with the keyboard.
