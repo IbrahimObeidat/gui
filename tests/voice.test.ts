@@ -236,7 +236,8 @@ function setUp(
 ) {
   const clock = new Clock()
   const listeners: StubListener[] = []
-  const shown: (VoiceField | null)[] = []
+  /** What the field showed; 'closed' when it closed quietly */
+  const shown: (VoiceField | null | 'closed')[] = []
   const captures: VoiceCapture[] = []
   const sent: string[] = []
   const state = { current: true, accepts: options.accepts ?? true, model: true }
@@ -259,6 +260,7 @@ function setUp(
     {
       opening: () => () => state.current,
       show: (field) => shown.push(field),
+      close: () => shown.push('closed'),
       capture: (capture) => captures.push(capture),
       send: (text) => {
         sent.push(text)
@@ -354,7 +356,7 @@ describe('a comment said aloud', () => {
     v.clock.advance(1)
     expect(v.last().cancelled).toBe(true)
     expect(v.captures.at(-1)?.listen).toBe(false)
-    expect(v.field()).toBeNull()
+    expect(v.field()).toBe('closed')
     expect(v.sent).toEqual([])
   })
 
@@ -422,6 +424,27 @@ describe('a comment said aloud', () => {
     expect(v.mode.hold()).toBe('Red')
     v.clock.advance(VOICE_WAIT_MS)
     expect(v.sent).toEqual([])
+  })
+
+  test('a click in the field before any words leaves it open for typing', async () => {
+    const v = setUp()
+    await v.pick()
+    v.last().events.ready()
+    expect(v.mode.hold()).toBeNull()
+    expect(v.field()).toBeNull()
+    expect(v.last().cancelled).toBe(true)
+    expect(v.captures.at(-1)?.listen).toBe(false)
+    expect(v.mode.busy).toBe(false)
+  })
+
+  test('a transcriber done with nothing heard closes the field quietly', async () => {
+    const v = setUp()
+    await v.pick()
+    v.last().events.ready()
+    v.last().end()
+    expect(v.field()).toBe('closed')
+    expect(v.captures.at(-1)?.listen).toBe(false)
+    expect(v.mode.busy).toBe(false)
   })
 
   test('Esc throws the words away; again, with nothing said, it’s Voice mode’s', async () => {
@@ -536,14 +559,16 @@ describe('when it can’t hear', () => {
     await v.pick()
     v.last().end({ kind: 'model' })
     expect(v.captures.at(-1)?.listen).toBe(false)
-    const getting = v.field()
-    expect(getting?.state === 'note' && getting.message).toStartWith('Getting the speech model')
+    expect(v.field()).toEqual({
+      state: 'note',
+      message: expect.stringMatching(/^Getting the speech model/),
+    })
     v.prepared(true)
     await Promise.resolve()
-    const ready = v.field()
-    expect(ready?.state === 'note' && ready.message).toBe(
-      'The speech model is ready. Click again to talk.',
-    )
+    expect(v.field()).toEqual({
+      state: 'note',
+      message: 'The speech model is ready. Click again to talk.',
+    })
   })
 
   test('the transcriber failing keeps what it heard in the field', async () => {
@@ -600,7 +625,10 @@ for hint in "$@"; do echo "{\\"text\\":\\"$hint\\",\\"final\\":false}"; done
 bytes=$(wc -c | tr -d ' ')
 echo "{\\"text\\":\\"$bytes bytes\\",\\"final\\":true}"`,
     )
-    const { lines, end } = await run(file, { audio: 3200, hints: ['Pocket Radio'] })
+    const { lines, end } = await run(file, {
+      audio: 3200,
+      hints: ['Pocket Radio', '--locale', ' -x'],
+    })
     expect(end).toEqual({ kind: 'done' })
     expect(lines).toEqual([
       'ready',

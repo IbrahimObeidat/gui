@@ -159,7 +159,8 @@ export function listen(
   helper = voiceHelper(),
 ): Listener {
   const args = ['--listen']
-  for (const hint of hints) args.push('--hint', hint)
+  // A page's words that read like one of the helper's flags would be taken for it.
+  for (const hint of hints) if (!hint.trimStart().startsWith('-')) args.push('--hint', hint)
   const child = spawnProcess(helper, args, { stdio: ['pipe', 'pipe', 'pipe'] })
   track(child)
   let over = false
@@ -294,8 +295,10 @@ export interface VoiceHost {
    * it's closed or replaced, and words for it go nowhere then.
    */
   opening(): () => boolean
-  /** What the comment field shows of the comment being said (null: nothing) */
+  /** What the comment field shows of the comment being said (null: it's the field's own again) */
   show(field: VoiceField | null): void
+  /** Nothing was said: the comment field closes quietly, and the pick stays. */
+  close(): void
   /** Opens or closes the microphone in the window's page */
   capture(capture: VoiceCapture): void
   /** Sends the words into the chat as said aloud; false when the chat didn't take them */
@@ -550,7 +553,7 @@ export class VoiceMode {
     comment.quiet = this.deps.later(ms, () => {
       if (!this.current(comment)) return
       if (comment.heard.text) this.stopListening(comment)
-      else this.drop()
+      else this.closeQuietly(comment)
     })
   }
 
@@ -561,7 +564,7 @@ export class VoiceMode {
     const listener = comment.listener
     if (!listener) {
       // Still asking for the microphone: nothing was heard.
-      this.drop()
+      this.closeQuietly(comment)
       return
     }
     this.cancelTimers(comment)
@@ -596,7 +599,7 @@ export class VoiceMode {
   private done(comment: Comment) {
     if (!SAYING.has(comment.stage)) return
     if (!comment.heard.text) {
-      this.drop()
+      this.closeQuietly(comment)
       return
     }
     if (comment.stage !== 'settling') {
@@ -660,13 +663,20 @@ export class VoiceMode {
       })
   }
 
-  /** The comment and its field go: nothing is sent. */
+  /** The comment goes, and nothing is sent: the field is its own again, for typing. */
   private drop() {
     const comment = this.comment
     if (!comment) return
     this.stop(comment)
     this.comment = null
     this.host.show(null)
+  }
+
+  /** Nothing was said: the comment goes, and its field closes. */
+  private closeQuietly(comment: Comment) {
+    this.stop(comment)
+    this.comment = null
+    this.host.close()
   }
 
   /** Stops what the comment has running: its transcriber, the microphone, its timers. */

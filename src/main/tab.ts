@@ -533,6 +533,7 @@ export class ProjectTab implements ChatPanelOwner {
       return () => this.resources === resources && resources.stillCurrent(generation)
     },
     show: (field) => this.showVoice(field),
+    close: () => this.showVoice(null),
     // The window's page, even once another tab is in sight: it closes the microphone too.
     capture: (capture) => {
       const { win } = this.host
