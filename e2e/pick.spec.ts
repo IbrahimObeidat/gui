@@ -169,12 +169,12 @@ test('each click picks and picking goes on; a picked element clicked again drops
   const overlay = await session.pickPage()
 
   // Click after click: each joins the selection, numbered in the overlay, still picking. The
-  // heading's comment field opens below it, over the button, so Esc closes it first.
+  // heading's comment field opens below it, over the button; with nothing in it, it lets the
+  // click through.
   const heading = await session.pickElement('h1')
   expect(heading.tag).toBe('h1')
   expect(await selecting(session)).toBe(true)
   await expect(overlay.locator('[data-pick-badge]')).toHaveText(['1'])
-  await closeField(session)
   const button = await session.pickElement('button.counter')
   expect(button.tag).toBe('button')
   expect(await selecting(session)).toBe(true)
@@ -292,12 +292,8 @@ test('deleting a marker drops its pick and the rest renumber, on the page too', 
   const session = await launch({ fixture: 'vite' })
   await session.waitForPreview()
   const overlay = await session.pickPage()
-  // Each pick's comment field closes (the heading's covers the button), and the keyboard goes
-  // to the message box.
   const heading = await session.pickElement('h1')
-  await closeField(session)
   const button = await session.pickElement('button.counter')
-  await closeField(session)
   await expect(markers(session)).toHaveText(['1Heading', '2Button'])
 
   // Backspace after the first marker deletes it as one piece: the heading's pick and badge go,
@@ -521,10 +517,9 @@ test('holding Option in design mode shows spacing redlines to parent and picked 
   await expect(overlay.locator('[data-measure-overlay]')).toHaveCount(0)
 
   // Once Box A is picked, Option-hovering Box B measures the 24px gap between them. Box A's
-  // comment field opens beside it, over Box B, so Esc closes it first.
+  // comment field opens beside it, over Box B; with nothing in it, the pointer goes through.
   await session.overlayGesture(centerOf(boxA))
   await waitFor(async () => (await selection(session)).length === 1, 'box A picked')
-  await closeField(session)
   await session.overlayPointer(centerOf(boxB))
   await overlay.keyboard.down('Alt')
   await expect(overlay.locator('[data-measure-label]')).toHaveText(['24'])

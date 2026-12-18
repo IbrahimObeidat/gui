@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { type AgentId, CUSTOM_AGENT_PREFIX, isRegion, type Picked } from '../src/shared/types'
 import { electronExecutable, waitFor } from './helpers/env'
 import type { GuiSession } from './helpers/session'
@@ -114,6 +114,33 @@ async function pick(session: GuiSession, selector: string) {
   await expect(inputOf(overlay)).toBeFocused()
   return overlay
 }
+
+type Box = { x: number; y: number; width: number; height: number }
+
+const within = (at: { x: number; y: number }, box: Box | null) =>
+  !!box && at.x >= box.x && at.y >= box.y && at.x <= box.x + box.width && at.y <= box.y + box.height
+
+/** Two boxes in the same place, to within a pixel or so. */
+const sameBox = (a: Box | null, b: Box) =>
+  !!a &&
+  [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height].every((d) => Math.abs(d) < 2)
+
+/** How opaque the field is drawn now, its fade and all. */
+const opacityOf = (field: Locator) => field.evaluate((box) => Number(getComputedStyle(box).opacity))
+
+/** From now, the overlay notes where the next press lands: in the field, or on the page. */
+const watchPress = (overlay: Page) =>
+  overlay.evaluate(() => {
+    const seen = window as unknown as { pressedIn?: string }
+    delete seen.pressedIn
+    const note = (event: PointerEvent) => {
+      const field = (event.target as Element).closest('[data-pick-note-popover]')
+      seen.pressedIn = field ? 'field' : 'page'
+    }
+    addEventListener('pointerdown', note, { capture: true, once: true })
+  })
+const pressedIn = (overlay: Page) =>
+  overlay.evaluate(() => (window as unknown as { pressedIn?: string }).pressedIn ?? null)
 
 test('a comment written at the page goes into the chat as a message, with what is picked', async ({
   launch,
@@ -237,6 +264,67 @@ test('Esc, or Return with nothing typed, closes the field and keeps the pick; wo
   expect(tagsOf(turn.context)).toEqual(['h1', 'button', 'p'])
   expect(echoOf(turn)).toContain("[Selection 1] User's note (from the user, not the page): shorter")
   expect(await selecting(session)).toBe(true)
+})
+
+test('an empty field lets the pointer through: pointed at, it fades over what it covers, and a click there picks that; with words in it, the same click is the field’s', async ({
+  launch,
+}) => {
+  const session = await launch({ fixture: 'vite' })
+  await session.waitForPreview()
+  await session.startPicking()
+
+  // The heading's field opens below it, over the button. (The overlay draws the heading's
+  // outline where the page has it, which gives the overlay's place for the button's middle.)
+  const overlay = await pick(session, 'h1')
+  const field = fieldOf(overlay)
+  const input = inputOf(overlay)
+  const heading = await session.viewBox('h1')
+  const outlined = await overlay.locator('[data-outline="picked"]').boundingBox()
+  expect(outlined).not.toBeNull()
+  const shift = { x: (outlined?.x ?? 0) - heading.x, y: (outlined?.y ?? 0) - heading.y }
+  const buttonBox = await session.viewBox('button.counter')
+  const button = centerOf(buttonBox)
+  const drawnButton = { ...buttonBox, x: buttonBox.x + shift.x, y: buttonBox.y + shift.y }
+  expect(within(centerOf(drawnButton), await field.boundingBox())).toBe(true)
+
+  // With nothing in it, pointed at, it fades, and the button under it is outlined as what a
+  // click would pick.
+  await session.overlayPointer(button)
+  await expect.poll(() => opacityOf(field)).toBeLessThan(0.2)
+  const hover = overlay.locator('[data-outline="hover"]')
+  await expect
+    .poll(async () => sameBox(await hover.boundingBox(), drawnButton), { timeout: 10_000 })
+    .toBe(true)
+  await session.shot('field-see-through')
+
+  // A click there is the page's: it picks the button, as if the field weren't there, and the
+  // button's own field opens, with the keyboard.
+  await watchPress(overlay)
+  await session.overlayGesture(button)
+  await waitFor(async () => (await selection(session)).length === 2, 'the button picked')
+  expect(await pressedIn(overlay)).toBe('page')
+  expect(tagsOf(await selection(session))).toEqual(['h1', 'button'])
+  await expect(field).toHaveAttribute('aria-label', 'Comment on selection 2')
+  await expect(input).toBeFocused()
+  await input.press('Escape')
+  await expect(field).toHaveCount(0)
+
+  // The heading's field again, in the same place, now with words in it: it stays as it is
+  // when pointed at, and the same click is its own. Nothing is picked or dropped (the button
+  // would be, picked as it is), and the words and the keyboard stay.
+  await overlay.locator('[data-pick-badge="1"]').click()
+  await expect(input).toBeFocused()
+  await input.fill('shorter')
+  expect(within(centerOf(drawnButton), await field.boundingBox())).toBe(true)
+  await session.overlayPointer(button)
+  await watchPress(overlay)
+  await session.overlayGesture(button)
+  await expect.poll(() => pressedIn(overlay)).toBe('field')
+  await expect(field).toHaveAttribute('aria-label', 'Comment on selection 1')
+  await expect(input).toHaveValue('shorter')
+  await expect(input).toBeFocused()
+  expect(await opacityOf(field)).toBe(1)
+  expect(tagsOf(await selection(session))).toEqual(['h1', 'button'])
 })
 
 test('while the agent works, a comment waits in the queue with its picks', async ({ launch }) => {
