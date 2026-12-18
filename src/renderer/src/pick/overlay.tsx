@@ -63,6 +63,9 @@ export function PickOverlay() {
   const [altHeld, setAltHeld] = useState(false)
   const editingRef = useRef<{ id: string | null; draft: string }>({ id: null, draft: '' })
   editingRef.current = { id: editingId, draft }
+  /** The tab's chat takes a comment, as the keyboard handlers read it now. */
+  const chatRef = useRef(false)
+  chatRef.current = state.chat === true
   const seenPromptSeq = useRef(0)
   const sentNoteEditing = useRef(false)
   /** A comment on its way into the chat: Return again doesn't send it twice */
@@ -278,7 +281,8 @@ export function PickOverlay() {
     if (state.mode !== 'pick') return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Alt') {
-        if (editingRef.current.id === null) setAltHeld(true)
+        // A comment being written still measures: the next click picks on with it open.
+        if (editingRef.current.id === null || chatRef.current) setAltHeld(true)
         return
       }
       if (event.key !== 'Escape') return
@@ -342,7 +346,7 @@ export function PickOverlay() {
       : undefined
   const measureTarget = pickedRef?.rect ?? state.hover?.parentRect ?? null
   const spacing =
-    altHeld && state.hover && measureTarget && !area && !editingPick
+    altHeld && state.hover && measureTarget && !area && (!editingPick || state.chat)
       ? measureSpacing(state.hover.rect, measureTarget, state.scale)
       : null
   const showTargetOutline = spacing !== null && !pickedRef
