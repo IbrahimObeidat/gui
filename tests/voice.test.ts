@@ -12,6 +12,8 @@ import {
   Heard,
   type HeardLine,
   HeardLines,
+  hintWords,
+  isVoiceAction,
   isVoiceCaptureFailure,
   pcm16,
   Resampler,
@@ -236,8 +238,7 @@ function setUp(
 ) {
   const clock = new Clock()
   const listeners: StubListener[] = []
-  /** What the field showed; 'closed' when it closed quietly */
-  const shown: (VoiceField | null | 'closed')[] = []
+  const shown: (VoiceField | null)[] = []
   const captures: VoiceCapture[] = []
   const sent: string[] = []
   const state = { current: true, accepts: options.accepts ?? true, model: true }
@@ -260,7 +261,6 @@ function setUp(
     {
       opening: () => () => state.current,
       show: (field) => shown.push(field),
-      close: () => shown.push('closed'),
       capture: (capture) => captures.push(capture),
       send: (text) => {
         sent.push(text)
@@ -294,6 +294,30 @@ function setUp(
     prepared: (ready: boolean) => prepared(ready),
   }
 }
+
+describe('the words to expect', () => {
+  test('are short runs of the words the page shows, each once, at most eight', () => {
+    expect(hintWords(['Pocket Radio', '  Buy   now ', 'Pocket Radio', ''])).toEqual([
+      'Pocket Radio',
+      'Buy now',
+    ])
+    expect(hintWords(['x'.repeat(61), 'Fits'])).toEqual(['Fits'])
+    expect(hintWords(Array.from({ length: 12 }, (_, i) => `Word ${i}`))).toHaveLength(8)
+  })
+
+  test('come from the page, so anything else is nothing', () => {
+    expect(hintWords('Pocket Radio')).toEqual([])
+    expect(hintWords(null)).toEqual([])
+    expect(hintWords([1, { text: 'x' }, ['y'], 'Kept'])).toEqual(['Kept'])
+  })
+
+  test('the overlay says only send or hold', () => {
+    expect(isVoiceAction('send')).toBe(true)
+    expect(isVoiceAction('hold')).toBe(true)
+    expect(isVoiceAction('cancel')).toBe(false)
+    expect(isVoiceAction({ action: 'send' })).toBe(false)
+  })
+})
 
 describe('a comment said aloud', () => {
   test('the microphone opens at the pick, and the words show as they come', async () => {
@@ -356,7 +380,7 @@ describe('a comment said aloud', () => {
     v.clock.advance(1)
     expect(v.last().cancelled).toBe(true)
     expect(v.captures.at(-1)?.listen).toBe(false)
-    expect(v.field()).toBe('closed')
+    expect(v.field()).toEqual({ state: 'closed' })
     expect(v.sent).toEqual([])
   })
 
@@ -409,9 +433,10 @@ describe('a comment said aloud', () => {
     v.clock.advance(60_000)
     expect(v.sent).toEqual([])
     expect(v.mode.held).toBe('Make it read')
-    // Return in the field sent them, as said aloud.
-    v.mode.sent()
+    // Return in the field sent them, as said aloud, and the field closed with its pick.
+    v.mode.cancel()
     expect(v.mode.busy).toBe(false)
+    expect(v.sent).toEqual([])
   })
 
   test('a click in the field during the wait holds the words too', async () => {
@@ -442,7 +467,7 @@ describe('a comment said aloud', () => {
     await v.pick()
     v.last().events.ready()
     v.last().end()
-    expect(v.field()).toBe('closed')
+    expect(v.field()).toEqual({ state: 'closed' })
     expect(v.captures.at(-1)?.listen).toBe(false)
     expect(v.mode.busy).toBe(false)
   })
@@ -453,44 +478,77 @@ describe('a comment said aloud', () => {
     v.last().events.ready()
     v.last().heard('Never mind')
     expect(v.mode.cancel()).toBe(true)
-    expect(v.field()).toBeNull()
+    expect(v.field()).toEqual({ state: 'closed' })
     expect(v.last().cancelled).toBe(true)
     v.clock.advance(10_000)
     expect(v.sent).toEqual([])
     expect(v.mode.cancel()).toBe(false)
   })
 
-  test('the next pick sends the comment at once and starts another', async () => {
+  test('a click on the next thing sends the comment at once, and its pick starts another', async () => {
     const v = setUp()
     await v.pick()
     const first = v.last()
     first.events.ready()
     first.heard('Make this red')
-    await v.pick()
+    // The click: the overlay sends what's being said, before the next pick joins the picks.
+    expect(v.mode.sendNow()).toBe(true)
     expect(v.sent).toEqual(['Make this red'])
     expect(first.cancelled).toBe(true)
+    await v.pick()
     expect(v.listeners).toHaveLength(2)
+    expect(v.sent).toEqual(['Make this red'])
     const holds = v.captures.filter((capture) => capture.listen).map((capture) => capture.hold)
     expect(new Set(holds).size).toBe(2)
   })
 
-  test('Voice mode ending sends words already said, and drops words being said', async () => {
+  test('a pick drops what was left of the last comment, and never sends it with itself', async () => {
+    const v = setUp()
+    await v.pick()
+    const first = v.last()
+    first.events.ready()
+    first.heard('Left over')
+    await v.pick()
+    expect(v.sent).toEqual([])
+    expect(first.cancelled).toBe(true)
+    expect(v.mode.busy).toBe(true)
+  })
+
+  test('Voice mode turned off, Design mode on: words already said go; words being said don’t', async () => {
     const waiting = setUp()
     await waiting.pick()
     waiting.last().events.ready()
     waiting.last().heard('Done', true)
     waiting.clock.advance(VOICE_QUIET_MS)
-    waiting.mode.end()
+    waiting.mode.end({ sendFinished: true })
     expect(waiting.sent).toEqual(['Done'])
+    expect(waiting.mode.busy).toBe(false)
 
     const saying = setUp()
     await saying.pick()
     saying.last().events.ready()
     saying.last().heard('Halfway')
-    saying.mode.end()
+    saying.mode.end({ sendFinished: true })
     expect(saying.sent).toEqual([])
     expect(saying.last().cancelled).toBe(true)
     expect(saying.captures.at(-1)?.listen).toBe(false)
+    // The field is for typing again.
+    expect(saying.field()).toBeNull()
+  })
+
+  test('Design mode ending: even words already said are dropped, as the chat takes none then', async () => {
+    const v = setUp()
+    await v.pick()
+    v.last().events.ready()
+    v.last().heard('Done', true)
+    v.clock.advance(VOICE_QUIET_MS)
+    v.last().end()
+    expect(v.field()).toEqual({ state: 'sending', text: 'Done' })
+    v.mode.end({ sendFinished: false })
+    v.clock.advance(VOICE_WAIT_MS)
+    expect(v.sent).toEqual([])
+    expect(v.mode.busy).toBe(false)
+    expect(v.field()).toBeNull()
   })
 
   test('words the chat doesn’t take stay in the field', async () => {

@@ -53,6 +53,24 @@ export function noteFieldText(mode: NoteFieldMode, number: number) {
   }
 }
 
+/**
+ * The field while Voice mode's comment is said into it (`voice`, main/voice.ts): `saying`,
+ * the words as they're heard (`text`), not to be typed over; `held`, those words to fix.
+ * Either way it's a comment, as words said aloud go into the chat whatever the field is for
+ * otherwise. With no comment, or only a note about one, it's the field `mode` makes it.
+ */
+export function voiceFieldView(voice: VoiceField | null, value: string, mode: NoteFieldMode) {
+  const saying = voice?.state === 'listening' || voice?.state === 'sending'
+  const held = voice?.state === 'held'
+  const text =
+    voice?.state === 'listening'
+      ? joinWords(voice.settled, voice.guess)
+      : voice?.state === 'sending'
+        ? voice.text
+        : value
+  return { saying, held, mode: saying || held ? ('comment' as const) : mode, text }
+}
+
 /** Width and estimated height of the field, for keeping it in the view. */
 const NOTE_POPOVER_WIDTH = 288
 const NOTE_POPOVER_HEIGHT = 120
@@ -106,19 +124,10 @@ export function PickNoteField({
   onRemove: () => void
 }) {
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const saying = voice?.state === 'listening' || voice?.state === 'sending'
-  const held = voice?.state === 'held'
-  // Words said aloud go into the chat, whatever the field is for otherwise.
-  const fieldMode = saying || held ? 'comment' : mode
+  const { saying, held, mode: fieldMode, text: shown } = voiceFieldView(voice, value, mode)
   const comment = fieldMode === 'comment'
   const canSubmit = fieldMode === 'feedback' || fieldMode === 'remote'
   const { label, placeholder, maxLength, hints } = noteFieldText(fieldMode, number)
-  const shown =
-    voice?.state === 'listening'
-      ? joinWords(voice.settled, voice.guess)
-      : voice?.state === 'sending'
-        ? voice.text
-        : value
 
   useEffect(() => {
     const el = inputRef.current
