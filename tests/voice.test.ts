@@ -2,12 +2,13 @@ import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { ListenEnd, ListenEvents, Listener, VoiceDeps } from '../src/main/voice'
+import type { ListenEnd, ListenEvents, Listener, SpokenRoutes, VoiceDeps } from '../src/main/voice'
 import {
   MAX_VOICE_COMMENT_MS,
   MAX_VOICE_OUTPUT_BYTES,
   MAX_VOICE_TEXT_CHARS,
 } from '../src/shared/bounded'
+import type { NoteFieldMode } from '../src/shared/types'
 import {
   Heard,
   type HeardLine,
@@ -234,7 +235,13 @@ class StubListener implements Listener {
 
 /** A tab's Voice mode with stand-ins for the microphone, the transcriber and the chat */
 function setUp(
-  options: { allowed?: boolean; unavailable?: string | null; accepts?: boolean } = {},
+  options: {
+    allowed?: boolean
+    unavailable?: string | null
+    accepts?: boolean
+    /** Where the words go, in place of taking them or not (`accepts`) */
+    send?: (text: string) => boolean
+  } = {},
 ) {
   const clock = new Clock()
   const listeners: StubListener[] = []
@@ -264,7 +271,7 @@ function setUp(
       capture: (capture) => captures.push(capture),
       send: (text) => {
         sent.push(text)
-        return state.accepts
+        return options.send ? options.send(text) : state.accepts
       },
     },
     deps,
@@ -583,6 +590,77 @@ describe('a comment said aloud', () => {
     v.clock.advance(VOICE_WAIT_MS)
     expect(v.sent).toEqual([])
     expect(v.last().cancelled).toBe(true)
+  })
+})
+
+describe('where the words go', () => {
+  /** A field for `mode`: the words go where Return would send typed ones (`sendSpoken`). */
+  const fieldFor = (mode: NoteFieldMode, took = { chat: true, pick: true }) => {
+    const went: string[] = []
+    const routes: SpokenRoutes = {
+      mode,
+      comment: (text) => {
+        went.push(`chat: ${text}`)
+        return took.chat
+      },
+      note: (text) => {
+        went.push(`note: ${text}`)
+        return took.pick
+      },
+      submit: () => {
+        went.push('to the agent')
+      },
+    }
+    return { went, send: (text: string) => voice.sendSpoken(text, routes) }
+  }
+
+  test('a comment: into the chat, said aloud', () => {
+    const { went, send } = fieldFor('comment')
+    expect(send('Make it red')).toBe(true)
+    expect(went).toEqual(['chat: Make it red'])
+  })
+
+  test('an outside agent waiting: the pick’s note, then to the agent, and never the chat', () => {
+    const { went, send } = fieldFor('feedback')
+    expect(send('Make it red')).toBe(true)
+    expect(went).toEqual(['note: Make it red', 'to the agent'])
+  })
+
+  test('a note, as Return saves one: onto the pick, and nothing goes', () => {
+    const { went, send } = fieldFor('note')
+    expect(send('Make it red')).toBe(true)
+    expect(went).toEqual(['note: Make it red'])
+  })
+
+  test('nothing took them: false, so they stay in the field, and nothing more goes', () => {
+    expect(fieldFor('comment', { chat: false, pick: true }).send('Make it red')).toBe(false)
+    const gone = fieldFor('feedback', { chat: true, pick: false })
+    expect(gone.send('Make it red')).toBe(false)
+    expect(gone.went).toEqual(['note: Make it red'])
+  })
+
+  test('for an outside agent the comment listens, waits and holds as ever, then goes as the note', async () => {
+    const { went, send } = fieldFor('feedback')
+    const v = setUp({ send })
+    await v.pick()
+    const listener = v.last()
+    listener.events.ready()
+    listener.heard('Make it red')
+    v.clock.advance(VOICE_QUIET_MS)
+    listener.heard('Make it red.', true)
+    listener.end()
+    expect(v.field()).toEqual({ state: 'sending', text: 'Make it red.' })
+    v.clock.advance(VOICE_WAIT_MS)
+    expect(went).toEqual(['note: Make it red.', 'to the agent'])
+
+    // Held to fix, nothing goes: Return in the field sends them, as it does typed words.
+    await v.pick()
+    v.last().events.ready()
+    v.last().heard('Make it blue')
+    v.mode.hold()
+    expect(v.field()).toEqual({ state: 'held', text: 'Make it blue' })
+    v.clock.advance(VOICE_QUIET_MS + VOICE_WAIT_MS)
+    expect(went).toHaveLength(2)
   })
 })
 

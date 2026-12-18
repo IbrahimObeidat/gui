@@ -5,12 +5,13 @@ import {
   useRef,
   useState,
 } from 'react'
-import type {
-  GuideOverlay,
-  PickOverlayState,
-  Point,
-  Rect,
-  VariationsBar,
+import {
+  type GuideOverlay,
+  noteFieldMode,
+  type PickOverlayState,
+  type Point,
+  type Rect,
+  type VariationsBar,
 } from '../../../shared/types'
 import type { PickVoice } from '../../../shared/voice'
 import { gui } from '../lib/api'
@@ -30,7 +31,7 @@ import {
   rectBetween,
 } from './area'
 import { measureSpacing, type SpacingMeasurement, sameBox } from './measure'
-import { noteFieldMode, PickNoteField } from './note-field'
+import { PickNoteField } from './note-field'
 
 const within = (at: Point, rect: Rect) =>
   at.x >= rect.x && at.y >= rect.y && at.x <= rect.x + rect.width && at.y <= rect.y + rect.height
@@ -101,8 +102,8 @@ export function PickOverlay() {
 
   useEffect(() => gui.onPickState(setState), [])
 
-  // Voice mode's comment in a field: held words become the field's to fix; with nothing said
-  // the field closes, and the pick stays.
+  // Voice mode's comment in a field: held words become the field's to fix; with nothing said,
+  // or the words now the pick's note, the field closes, and the pick stays.
   // biome-ignore lint/correctness/useExhaustiveDependencies: dismissNote reads editingRef, and without saving reads nothing else.
   useEffect(
     () =>

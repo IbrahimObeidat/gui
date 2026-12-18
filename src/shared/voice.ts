@@ -30,10 +30,10 @@ export const VOICE_CHUNK_SAMPLES = 1600
  * - `sending`: the microphone is off, and the words go into the chat when the wait
  *   (VOICE_WAIT_MS) runs out.
  * - `held`: a click in the field stopped the microphone; the words are there to fix, and
- *   Return sends them, still as said aloud.
+ *   Return sends them as it would typed words (as a comment, still said aloud).
  * - `note`: why nothing is heard, such as the microphone being off for Gui, or the speech
  *   model on its way. The field still takes typing.
- * - `closed`: nothing was said, so the field closes, and the pick stays.
+ * - `closed`: the field closes, and the pick stays: nothing was said, or the words are its note.
  */
 export type VoiceField =
   | { state: 'listening'; settled: string; guess: string; level: number }

@@ -1040,6 +1040,28 @@ export interface PickOverlayState {
   doubleClickMs?: number
 }
 
+/**
+ * What a pick's field is for, and so what Return does there:
+ * - `feedback`: an outside agent waits (`gui_wait_for_feedback`, or a feedback URL); Return
+ *   sends it the picks and their notes, and ⇧↩ adds more first.
+ * - `comment`: the tab's own chat takes a message; Return sends the words there, with
+ *   everything picked (`sendPageComment`), and ⌘↩ sends them the other way.
+ * - `remote`: a remote tab's note, kept for an outside agent to read later.
+ * - `note`: a note on the pick, nothing more.
+ */
+export type NoteFieldMode = 'feedback' | 'comment' | 'remote' | 'note'
+
+/** What the field is, as the overlay draws it and main sends words said aloud from it */
+export function noteFieldMode({
+  feedbackListening,
+  chat,
+  autoNote,
+}: Pick<PickOverlayState, 'feedbackListening' | 'chat' | 'autoNote'>): NoteFieldMode {
+  if (feedbackListening) return 'feedback'
+  if (chat) return 'comment'
+  return autoNote ? 'remote' : 'note'
+}
+
 /** One version in a variation set (docs/variations.md); `original` is the code as it was. */
 export interface Variant {
   id: string

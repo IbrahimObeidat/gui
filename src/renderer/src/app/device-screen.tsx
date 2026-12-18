@@ -23,11 +23,11 @@ import {
   type DeviceInput,
   type RunningDevice,
 } from '../../../shared/device'
-import type { PhonePicks, Point, Rect } from '../../../shared/types'
+import { noteFieldMode, type PhonePicks, type Point, type Rect } from '../../../shared/types'
 import { gui } from '../lib/api'
 import { Button } from '../lib/ui'
 import { DRAG_THRESHOLD, DraggedArea, isArea, PickedOutline, rectBetween } from '../pick/area'
-import { noteFieldMode, PickNoteField } from '../pick/note-field'
+import { PickNoteField } from '../pick/note-field'
 import { DeviceFrame as FrameEdge } from './device-frame'
 import { FramePainter } from './device-frames'
 import {

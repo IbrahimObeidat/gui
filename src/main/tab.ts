@@ -250,7 +250,7 @@ import {
 import { currentOffer, updateOffer } from './updates'
 import { Variations } from './variations'
 import { placePreview, ViewportEmulation, type Zoom, zoomed } from './viewport'
-import { onVoiceAvailability, sendCapture, VoiceMode, voiceUnavailable } from './voice'
+import { onVoiceAvailability, sendCapture, sendSpoken, VoiceMode, voiceUnavailable } from './voice'
 import { recordTestSound, WaitingNotice } from './waiting-notice'
 import { isPublicWebsite, LOCAL_ADDRESS } from './web-session'
 import { Website, type WebsiteHooks } from './website'
@@ -542,8 +542,14 @@ export class ProjectTab implements ChatPanelOwner {
       const { win } = this.host
       if (!win.isDestroyed()) sendCapture(win.webContents, capture)
     },
-    // As a comment typed at the page goes, said aloud.
-    send: (text) => this.sendPageComment(text, { spoken: true }),
+    // Where Return would send the words typed in the field.
+    send: (text) =>
+      sendSpoken(text, {
+        mode: this.picker.fieldMode,
+        comment: (words) => this.sendPageComment(words, { spoken: true }),
+        note: (words) => this.noteSpoken(words),
+        submit: () => this.submitPickFeedback(),
+      }),
   })
   /** The pick whose field Voice mode's comment is said into; null when there's none */
   private voicePick: string | null = null
@@ -3718,6 +3724,15 @@ export class ProjectTab implements ChatPanelOwner {
     if (!this.state.preview.voice) return
     if (action === 'send') this.voice.sendNow()
     else this.voice.hold()
+  }
+
+  /** Words said aloud become their pick's note, and its field closes, as Return there closes it. */
+  private noteSpoken(text: string) {
+    const id = this.voicePick
+    if (!id || !this.currentSelection().some((picked) => picked.id === id)) return false
+    this.setPickNote(id, text)
+    this.picker.showVoice({ id, field: { state: 'closed' } })
+    return true
   }
 
   /** The field Voice mode's comment was said into closed, or shows another pick: it's done. */

@@ -1,7 +1,7 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef } from 'react'
 import { MAX_PICK_NOTE_CHARS } from '../../../shared/bounded'
 import { acceleratorKeys, matchesShortcut } from '../../../shared/shortcuts'
-import type { PickOverlayState, Rect } from '../../../shared/types'
+import type { NoteFieldMode, Rect } from '../../../shared/types'
 import { joinWords, type VoiceAction, type VoiceField } from '../../../shared/voice'
 import { Mic, Trash2 } from '../lib/icons'
 import { Counter, IconButton, Keys } from '../lib/ui'
@@ -14,27 +14,6 @@ const VOICE_HINTS = [
   { keys: ENTER_KEY, what: 'Send' },
   { keys: ESCAPE_KEY, what: 'Close' },
 ]
-
-/**
- * What a pick's field is for, and so what Return does there:
- * - `feedback`: an outside agent waits (`gui_wait_for_feedback`, or a feedback URL); Return
- *   sends it the picks and their notes, and ⇧↩ adds more first.
- * - `comment`: the tab's own chat takes a message; Return sends the words there, with
- *   everything picked (`sendPageComment`), and ⌘↩ sends them the other way.
- * - `remote`: a remote tab's note, kept for an outside agent to read later.
- * - `note`: a note on the pick, nothing more.
- */
-export type NoteFieldMode = 'feedback' | 'comment' | 'remote' | 'note'
-
-export function noteFieldMode({
-  feedbackListening,
-  chat,
-  autoNote,
-}: Pick<PickOverlayState, 'feedbackListening' | 'chat' | 'autoNote'>): NoteFieldMode {
-  if (feedbackListening) return 'feedback'
-  if (chat) return 'comment'
-  return autoNote ? 'remote' : 'note'
-}
 
 /** What the field says as `mode`: its name, its placeholder, its limit, the keys under it. */
 export function noteFieldText(mode: NoteFieldMode, number: number) {
@@ -55,11 +34,10 @@ export function noteFieldText(mode: NoteFieldMode, number: number) {
 
 /**
  * The field while Voice mode's comment is said into it (`voice`, main/voice.ts): `saying`,
- * the words as they're heard (`text`), not to be typed over; `held`, those words to fix.
- * Either way it's a comment, as words said aloud go into the chat whatever the field is for
- * otherwise. With no comment, or only a note about one, it's the field `mode` makes it.
+ * the words as they're heard (`text`), not to be typed over; `held`, those words to fix. It
+ * stays what its mode makes it: the words go where Return would send them typed there.
  */
-export function voiceFieldView(voice: VoiceField | null, value: string, mode: NoteFieldMode) {
+export function voiceFieldView(voice: VoiceField | null, value: string) {
   const saying = voice?.state === 'listening' || voice?.state === 'sending'
   const held = voice?.state === 'held'
   const text =
@@ -68,7 +46,7 @@ export function voiceFieldView(voice: VoiceField | null, value: string, mode: No
       : voice?.state === 'sending'
         ? voice.text
         : value
-  return { saying, held, mode: saying || held ? ('comment' as const) : mode, text }
+  return { saying, held, text }
 }
 
 /** Width and estimated height of the field, for keeping it in the view. */
@@ -85,9 +63,9 @@ const MAX_NOTE_INPUT_HEIGHT = 54
  * outside agent, Return sends and ⇧↩ saves so picks can be batched; as a note, Return saves.
  * Return with nothing typed, or Esc, closes it and keeps the pick; the trash removes the pick.
  *
- * In Voice mode (`voice`, main/voice.ts) it's a comment said aloud: the words show as they're
- * heard, beside a listening mark with the level, and can't be typed over. Return sends them at
- * once, and a click in them holds them there to fix, a comment then until Return sends it.
+ * In Voice mode (`voice`, main/voice.ts) the words said into it show as they're heard, beside a
+ * listening mark with the level, and can't be typed over; they go where Return would send them
+ * typed. Return sends them at once, and a click in them holds them there to fix until it does.
  */
 export function PickNoteField({
   number,
@@ -124,10 +102,10 @@ export function PickNoteField({
   onRemove: () => void
 }) {
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const { saying, held, mode: fieldMode, text: shown } = voiceFieldView(voice, value, mode)
-  const comment = fieldMode === 'comment'
-  const canSubmit = fieldMode === 'feedback' || fieldMode === 'remote'
-  const { label, placeholder, maxLength, hints } = noteFieldText(fieldMode, number)
+  const { saying, held, text: shown } = voiceFieldView(voice, value)
+  const comment = mode === 'comment'
+  const canSubmit = mode === 'feedback' || mode === 'remote'
+  const { label, placeholder, maxLength, hints } = noteFieldText(mode, number)
 
   useEffect(() => {
     const el = inputRef.current
@@ -162,7 +140,7 @@ export function PickNoteField({
       role="dialog"
       aria-label={label}
       data-pick-note-popover=""
-      data-pick-note-mode={fieldMode}
+      data-pick-note-mode={mode}
       onPointerDown={stop}
       onPointerMove={stop}
       onPointerUp={stop}

@@ -6,7 +6,7 @@ import type { ContentBlock } from '@agentclientprotocol/sdk'
 import { settleHistory } from '../src/main/history-record'
 import { buildPrompt, SPOKEN_LINE } from '../src/main/prompt'
 import { MAX_PICK_NOTE_CHARS } from '../src/shared/bounded'
-import type { ElementContext } from '../src/shared/types'
+import { type ElementContext, noteFieldMode } from '../src/shared/types'
 
 // The renderer's modules reach for `window.gui` as they load; provide a minimal stand-in.
 const realWindow = globalThis.window
@@ -17,7 +17,7 @@ afterAll(() => {
   globalThis.window = realWindow
 })
 
-const { noteFieldMode, noteFieldText } = await import('../src/renderer/src/pick/note-field')
+const { noteFieldText } = await import('../src/renderer/src/pick/note-field')
 
 test('a comment typed at the page goes into the chat as the message box would send it', async () => {
   const result = await promisify(execFile)(process.execPath, [

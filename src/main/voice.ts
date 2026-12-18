@@ -3,6 +3,7 @@ import { app, systemPreferences, type WebContents } from 'electron'
 import { MAX_VOICE_COMMENT_MS, MAX_VOICE_PENDING_BYTES } from '../shared/bounded'
 import { Events } from '../shared/ipc'
 import { THIS_COMPUTER } from '../shared/platform'
+import type { NoteFieldMode } from '../shared/types'
 import {
   Heard,
   HeardLines,
@@ -27,7 +28,8 @@ import {
  * Voice mode: Design mode with the microphone (shared/voice.ts). A pick opens the comment
  * field and, in the window's page, the microphone; what it hears comes here and goes to the
  * transcriber's live mode (`gui-transcribe --listen`), whose words show in the field as they
- * come. A quiet spell ends the comment, and its words go into the tab's chat as said aloud.
+ * come. A quiet spell ends the comment, and its words go where Return would send them typed
+ * there: into the tab's chat as said aloud, or as the pick's note to an outside agent waiting.
  *
  * Audio only passes through: it's written to the transcriber as it comes, and never kept,
  * saved or played.
@@ -299,8 +301,32 @@ export interface VoiceHost {
   show(field: VoiceField | null): void
   /** Opens or closes the microphone in the window's page */
   capture(capture: VoiceCapture): void
-  /** Sends the words into the chat as said aloud; false when the chat didn't take them */
+  /** Sends the words where Return would send typed ones (`sendSpoken`); false: nothing took them */
   send(text: string): boolean
+}
+
+/** Where words said aloud can go from a pick's field, as words typed there would */
+export interface SpokenRoutes {
+  /** What the field is for (`noteFieldMode`) */
+  mode: NoteFieldMode
+  /** Into the tab's chat with what's picked, said aloud; false when the chat didn't take them */
+  comment(text: string): boolean
+  /** Onto the field's pick as its note, and the field closes; false when the pick is gone */
+  note(text: string): boolean
+  /** What's picked, with its notes, to the outside agent waiting */
+  submit(): void
+}
+
+/**
+ * Words said aloud go where Return would send them typed in their field: as a comment, into the
+ * chat; for an outside agent waiting, onto the pick as its note and then to the agent with
+ * what's picked; as a note, onto the pick. False when nothing took them: they stay in the field.
+ */
+export function sendSpoken(text: string, routes: SpokenRoutes): boolean {
+  if (routes.mode === 'comment') return routes.comment(text)
+  if (!routes.note(text)) return false
+  if (routes.mode !== 'note') routes.submit()
+  return true
 }
 
 /** What Voice mode hears and waits with; the tests give their own. */

@@ -15,13 +15,15 @@ import {
 import { Events } from '../shared/ipc'
 import { SPRINGS, type SpringConfig } from '../shared/motion'
 import { IS_MAC } from '../shared/platform'
-import type {
-  GuideOverlay,
-  PanelCorner,
-  PickOverlayState,
-  Point,
-  Rect,
-  VariationsBar,
+import {
+  type GuideOverlay,
+  type NoteFieldMode,
+  noteFieldMode,
+  type PanelCorner,
+  type PickOverlayState,
+  type Point,
+  type Rect,
+  type VariationsBar,
 } from '../shared/types'
 import type { PickVoice } from '../shared/voice'
 import { PANEL_MARGIN } from './chat-presentation'
@@ -211,6 +213,12 @@ export class Picker {
     if (this.comments === on) return
     this.comments = on
     this.schedule()
+  }
+
+  /** What a pick's field is for, and so what Return does there, as the overlay draws it */
+  get fieldMode(): NoteFieldMode {
+    const { feedbackListening, comments: chat, autoNote } = this
+    return noteFieldMode({ feedbackListening, chat, autoNote })
   }
 
   /**
