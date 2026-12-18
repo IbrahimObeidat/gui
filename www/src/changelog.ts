@@ -15,6 +15,7 @@ export const releases: Release[] = [
     date: '2026-12-17',
     changes: [
       'In Design Mode, clicking something on the page now opens a comment field beside it. Type what should change and press Return, and the comment goes straight into the chat with what you picked.',
+      'New Voice mode on macOS 26 or later: turn it on with the microphone button beside Design Mode, or View → Voice Mode (⌥⌘V). Click something and say what should change. Your words appear as you speak, and when you pause the comment goes into the chat. Speech is turned into text on your Mac, and no sound is kept.',
       'Fixed a bug that left images blank on the canvas until you opened a frame. Gui refreshes existing thumbnails when you reopen a canvas.',
     ],
   },
