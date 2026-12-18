@@ -91,7 +91,11 @@ interface CaptureHost {
   changed(id: string): void
 }
 
+/** Older captures could have been saved before images were decoded. */
+const CAPTURE_VERSION = 1
+
 interface CachedThumbnail {
+  captureVersion?: number
   assets: string
   page: string
   width: number
@@ -219,7 +223,8 @@ export class BoardCaptures {
           !small ||
           !mid ||
           !page ||
-          cached?.assets !== assets ||
+          cached?.captureVersion !== CAPTURE_VERSION ||
+          cached.assets !== assets ||
           cached.page !== page ||
           cached.width !== frame.width ||
           cached.height !== frame.height ||
@@ -445,6 +450,7 @@ export class BoardCaptures {
       await replaceFile(temp, this.path(id))
       if (!current()) return
       this.cache[id] = {
+        captureVersion: CAPTURE_VERSION,
         assets,
         page,
         width: frame.width,

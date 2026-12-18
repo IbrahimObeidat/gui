@@ -11,6 +11,13 @@ export interface Release {
 
 export const releases: Release[] = [
   {
+    version: '0.1.0-alpha.43',
+    date: '2026-12-17',
+    changes: [
+      'Fixed a bug that left images blank on the canvas until you opened a frame. Gui refreshes existing thumbnails when you reopen a canvas.',
+    ],
+  },
+  {
     version: '0.1.0-alpha.42',
     date: '2026-12-17',
     changes: [

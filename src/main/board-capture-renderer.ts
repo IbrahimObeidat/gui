@@ -50,15 +50,19 @@ function canvasSession() {
   return ses
 }
 
-/** Fonts, images, then two painted frames; stalled dependencies have a bounded deadline. */
-const READY_SCRIPT = `new Promise(resolve => {
-  const timer = setTimeout(resolve, ${READY_TIMEOUT_MS});
-  const images = [...document.images].map(image => image.complete ? null :
-    new Promise(done => { image.addEventListener('load', done, { once: true }); image.addEventListener('error', done, { once: true }); }));
-  Promise.all([document.fonts.ready, ...images]).then(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+/** Let first-paint scripts choose their sources. A loaded image can still be waiting for
+ * Chromium to decode it, so wait for the pixels and another paint before taking the shot.
+ * The caller bounds this whole wait, including stalled images and fonts. */
+const READY_SCRIPT = `(async () => {
+  const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  await paint();
+  const images = [...document.images].map(image => {
+    if (image.loading === 'lazy') image.loading = 'eager';
+    return image.decode();
   });
-})`
+  await Promise.allSettled([document.fonts.ready, ...images]);
+  await paint();
+})()`
 
 /** A wait owns its timeout and abort listener; closing never waits on a destroyed renderer. */
 function settleWithin<T>(task: Promise<T>, ms: number, signal: AbortSignal) {

@@ -392,6 +392,44 @@ test('overlapping frame actions keep unique files and immediate close/reopen pre
   expect(saved.frames.find((frame) => frame.id === ids[0])).toMatchObject({ x: 54321, y: 23456 })
 })
 
+test('canvas thumbnails include images requested during the first paint', async ({ launch }) => {
+  const session = await launch({ fixture: 'vite', open: 'recent' })
+  const canvas = await openCanvas(session)
+  const root = (await session.state()).project?.root ?? ''
+  const server = createServer((_req, res) => {
+    setTimeout(() => {
+      res.setHeader('Content-Type', 'image/svg+xml')
+      res.end(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="lime"/></svg>',
+      )
+    }, 350)
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()))
+  try {
+    const { port } = server.address() as AddressInfo
+    writeFileSync(
+      join(root, 'frames', 'late.html'),
+      `<!doctype html><body style="margin:0;background:black"><img decoding="async" loading="lazy">
+      <script>onload = () => requestAnimationFrame(() => {
+        document.images[0].src = 'http://127.0.0.1:${port}/image.svg'
+      })</script>`,
+    )
+    await waitFor(
+      async () => (await board(session)).frames.some((f) => f.id === 'late' && f.captured),
+      'thumbnail',
+    )
+    const path = join(session.fixture.userData, 'canvas-thumbnails', canvas.id, 'late.jpg')
+    const green = await session.app.evaluate(
+      ({ nativeImage }, path) =>
+        nativeImage.createFromPath(path).crop({ x: 40, y: 40, width: 1, height: 1 }).toBitmap()[1],
+      path,
+    )
+    expect(green).toBeGreaterThan(220)
+  } finally {
+    server.close()
+  }
+})
+
 test('thumbnail workers unload idle animated pages and shared CSS stays fresh through reopen', async ({
   launch,
 }) => {
