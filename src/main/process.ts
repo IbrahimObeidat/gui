@@ -313,6 +313,19 @@ export function endInput(child: ChildProcess, input = '') {
   child.stdin.end(input)
 }
 
+/**
+ * Writes `chunk` to a child's stdin while it runs and reads it as it comes (Voice mode's
+ * audio, main/voice.ts), without waiting; one that exits early isn't an uncaught EPIPE.
+ * False, and nothing written, once its stdin has ended or closed.
+ */
+export function writeInput(child: ChildProcess, chunk: Uint8Array): boolean {
+  const { stdin } = child
+  if (!stdin || stdin.destroyed || stdin.writableEnded) return false
+  if (stdin.listenerCount('error') === 0) stdin.on('error', () => undefined)
+  stdin.write(chunk)
+  return true
+}
+
 function execLaunch<T extends { env?: NodeJS.ProcessEnv }>(
   file: string,
   args: readonly string[],

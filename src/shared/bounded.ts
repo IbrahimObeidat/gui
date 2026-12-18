@@ -49,6 +49,19 @@ export const MAX_RECORDING_VIDEO_BYTES = 64 * 1024 * 1024
 /** 16 kHz mono 16-bit WAV of a narrated recording, kept until it's transcribed (~5.8 MB at most). */
 export const MAX_RECORDING_AUDIO_BYTES = 8 * 1024 * 1024
 
+/**
+ * Voice mode (shared/voice.ts): how long one comment said aloud may go on, after which it
+ * stops as if they'd gone quiet; what's read from the transcriber while it hears one comment,
+ * and one line of it (past the first it stops listening, a longer line is skipped); the
+ * characters kept of what's heard; and the most audio one message from the window's page
+ * carries, a second of it.
+ */
+export const MAX_VOICE_COMMENT_MS = 120_000
+export const MAX_VOICE_OUTPUT_BYTES = 8 * 1024 * 1024
+export const MAX_VOICE_LINE_BYTES = 64 * 1024
+export const MAX_VOICE_TEXT_CHARS = 10_000
+export const MAX_VOICE_CHUNK_BYTES = 32_000
+
 /** Images attached to one chat message: the composer stops there, and main accepts no more. */
 export const MAX_IMAGES = 6
 /** The composer keeps images to about 5 MB, under 7 MB as base64; bigger didn't come from it. */
