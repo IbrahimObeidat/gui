@@ -161,6 +161,9 @@ export interface PromptGuides {
   guides: RulerGuide[]
 }
 
+/** Right before a message the user said aloud; nothing else about it changes. */
+export const SPOKEN_LINE = 'The user said this message aloud, so a word in it may be misheard.'
+
 interface PromptOptions {
   /** The user's message; null for a command, which placeCommand adds */
   text: string | null
@@ -189,6 +192,8 @@ interface PromptOptions {
   followUp?: ContentBlock[]
   /** Text the user edited in the preview, which the message asks to change in the source */
   textEdit?: TextEdit | null
+  /** The user said the message aloud (Voice): one line warns a word may be misheard */
+  spoken?: boolean
 }
 
 export function buildPrompt({
@@ -206,6 +211,7 @@ export function buildPrompt({
   attachments,
   followUp = [],
   textEdit = null,
+  spoken = false,
 }: PromptOptions): ContentBlock[] {
   const blocks: ContentBlock[] = []
   if (withPreamble) blocks.push({ type: 'text', text: preamble(tools, board !== null, websites) })
@@ -224,6 +230,7 @@ export function buildPrompt({
   // An agent that can't see the images doesn't get their labels either, as if none were attached.
   if (text !== null) {
     const said = images ? text : withoutImageRefs(text, attachments.length)
+    if (said && spoken) blocks.push({ type: 'text', text: SPOKEN_LINE })
     if (said) blocks.push({ type: 'text', text: said })
   }
   if (named) blocks.push(...picks)

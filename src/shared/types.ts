@@ -963,6 +963,16 @@ export type Picked = ElementContext | RegionContext
 export const isRegion = (picked: Picked): picked is RegionContext => picked.kind === 'region'
 
 /**
+ * How a comment typed at the page goes into the chat. `other` (⌘↩): the other of queue or
+ * steer from Settings' "while working". `spoken`: the words were said aloud, so the agent
+ * hears that a word may be misheard.
+ */
+export interface PageCommentOptions {
+  other?: boolean
+  spoken?: boolean
+}
+
+/**
  * The pick a turn shows before and after its change: the first one with a crop to compare
  * against. The rest go to the agent the same way, they just aren't shown side by side.
  */
@@ -993,6 +1003,12 @@ export interface PickOverlayState {
   autoNote?: boolean
   /** True while an external MCP agent is waiting on `gui_wait_for_feedback` for this tab */
   feedbackListening?: boolean
+  /**
+   * The tab's own chat takes a message: the field is a comment, and Return sends it there with
+   * what's picked (`sendPageComment`). An outside agent waiting (`feedbackListening`) still
+   * gets Return first.
+   */
+  chat?: boolean
   /** Main asks the overlay to open the inline note popover for this newly landed pick */
   notePrompt?: { id: string; seq: number } | null
   /** A pick is being read */

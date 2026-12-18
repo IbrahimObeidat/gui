@@ -21,6 +21,7 @@ import {
 import { type ChatTurnUpdate, TurnPublisher } from '../shared/chat-transport'
 import { invokedCommand, parseCommands, sendsContext, takesContext } from '../shared/commands'
 import { editDiffs } from '../shared/edit-diff'
+import { pickRef } from '../shared/image-refs'
 import {
   type AgentCommand,
   type AgentId,
@@ -32,6 +33,7 @@ import {
   type ImageAttachment,
   type ModelSettings,
   needsSetup,
+  type PageCommentOptions,
   type Picked,
   type PreviewFrame,
   type Problem,
@@ -206,6 +208,8 @@ interface TurnRecord {
   settled: Promise<void>
   /** A retry: what the user sent into the failed reply, which this one carries too */
   steered: string[]
+  /** The user said the message aloud (`sendComment`): its prompt says a word may be misheard */
+  spoken?: boolean
 }
 
 /** A message as the queue holds it: what it shows (`item`) and what it takes (`payload`). */
@@ -226,6 +230,8 @@ interface QueuedPayload {
   fix?: 'startup'
   /** A retry: what the user sent into the failed reply while it was under way (steering) */
   steered?: string[]
+  /** Said aloud (`sendComment`): the prompt says a word may be misheard */
+  spoken?: boolean
 }
 
 interface RedoPoint {
@@ -677,7 +683,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
    */
   private restoreQueue(saved: SavedQueued[]) {
     if (saved.length === 0) return
-    for (const { message, images, selection, viewport, fix } of saved) {
+    for (const { message, images, selection, viewport, fix, spoken } of saved) {
       this.queued.set(message.id, {
         images,
         recordings: message.recordings ?? [],
@@ -686,6 +692,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
         selection,
         viewport,
         ...(fix ? { fix } : {}),
+        ...(spoken ? { spoken } : {}),
       })
     }
     this.options.recordings.retain(
@@ -965,6 +972,25 @@ export class ChatController extends EventEmitter<ChatEvents> {
   }
 
   /**
+   * A comment typed at the page in Design mode (tab.sendPageComment): its words are the
+   * message, and everything picked goes with it, each named by its marker as the message box
+   * names them, so the chat shows it as any message that points at something. It goes as the
+   * box's would: while the agent works it's steered into the reply or queued, as Settings'
+   * "while working" says, and `other` (⌘↩) does the other; it waits while the agent needs
+   * setting up. `spoken`: the user said it aloud, which its prompt alone says.
+   */
+  sendComment(text: string, { other = false, spoken = false }: PageCommentOptions = {}): boolean {
+    const words = text.trim()
+    if (!words || this.disposed) return false
+    const markers = this.meta.selection.map((_, i) => pickRef(i + 1))
+    const message = [...markers, words].join(' ')
+    const steer = this.meta.canSteer && (this.meta.whileWorking === 'steer') !== other
+    const sent = this.submit(message, [], [], null, null, steer, spoken)
+    if (sent) this.rememberModel()
+    return sent
+  }
+
+  /**
    * What a message being sent now goes with: what's picked, or what a text edit picked for
    * itself (`sendTextEdit`), which leaves the user's picks and their markers alone.
    */
@@ -1050,7 +1076,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
   /**
    * `steer`: while the agent works, the message goes into its reply (`meta.canSteer`), or
    * waits in the queue when it can't (the agent takes nothing mid-turn, or it's a slash
-   * command or a recording, which only a turn of their own can carry).
+   * command or a recording, which only a turn of their own can carry). `spoken`: said aloud.
    */
   private submit(
     text: string,
@@ -1059,9 +1085,10 @@ export class ChatController extends EventEmitter<ChatEvents> {
     followUp: FollowUp | null,
     textEdit: TextEdit | null,
     steer = false,
+    spoken = false,
   ): boolean {
     if (this.lock && !this.disposed) {
-      const entry = this.queueEntry(text, images, recordings, followUp, textEdit)
+      const entry = this.queueEntry(text, images, recordings, followUp, textEdit, spoken)
       if (!entry) return false
       if (steer && this.steerable(entry)) {
         this.clearSentSelection()
@@ -1072,11 +1099,11 @@ export class ChatController extends EventEmitter<ChatEvents> {
     // An agent that isn't installed or signed in can't take it yet: it waits, with the setup
     // step above it, and goes out once the agent is ready (refreshAgent).
     if (needsSetup(this.meta.agent)) {
-      if (!this.enqueue(text, images, recordings, followUp, textEdit)) return false
+      if (!this.enqueue(text, images, recordings, followUp, textEdit, spoken)) return false
       this.patchMeta({ queuePaused: true, queuePauseReason: 'setup' })
       return true
     }
-    return this.startTurn(text, null, images, null, recordings, followUp, textEdit)
+    return this.startTurn(text, null, images, null, recordings, followUp, textEdit, spoken)
   }
 
   /**
@@ -1321,6 +1348,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       attachments: payload.images,
       followUp: earlier ? describeFollowUp(earlier, info.supportsImages) : [],
       textEdit: payload.textEdit ?? null,
+      spoken: payload.spoken === true,
     })
     const epoch = this.epoch
     const stillPrompting = () => this.live(epoch) && this.prompting?.record === record
@@ -1644,6 +1672,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
     recordings: RecordingAttachment[] = queued?.recordings ?? [],
     followUp: FollowUp | null = queued?.followUp ?? null,
     textEdit: TextEdit | null = queued?.textEdit ?? null,
+    spoken: boolean = queued?.spoken === true,
   ): boolean {
     const prompt =
       messagePrompt(text, images) ||
@@ -1701,6 +1730,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       cancelRequested: false,
       settled: Promise.resolve(),
       steered: queued?.steered ?? [],
+      ...(spoken ? { spoken } : {}),
     }
     this.records.push(record)
     this.setActive(record)
@@ -1717,6 +1747,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
         selection: picked,
         viewport,
         steered: record.steered,
+        ...(spoken ? { spoken } : {}),
       },
     }
     if (this.meta.retryTurnId) this.patchMeta({ retryTurnId: null })
@@ -1745,8 +1776,9 @@ export class ChatController extends EventEmitter<ChatEvents> {
     recordings: RecordingAttachment[] = [],
     followUp: FollowUp | null = null,
     textEdit: TextEdit | null = null,
+    spoken = false,
   ): boolean {
-    const entry = this.queueEntry(text, images, recordings, followUp, textEdit)
+    const entry = this.queueEntry(text, images, recordings, followUp, textEdit, spoken)
     if (entry) this.enqueueEntry(entry)
     return entry !== null
   }
@@ -1758,6 +1790,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
     recordings: RecordingAttachment[] = [],
     followUp: FollowUp | null = null,
     textEdit: TextEdit | null = null,
+    spoken = false,
   ): QueueEntry | null {
     const prompt =
       messagePrompt(text, images) ||
@@ -1782,6 +1815,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       textEdit,
       selection,
       viewport: this.options.viewport(),
+      ...(spoken ? { spoken } : {}),
     }
     return { item, payload }
   }
@@ -1965,6 +1999,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
               attachments: images,
               followUp: earlier ? describeFollowUp(earlier, info.supportsImages) : [],
               textEdit: record.turn.textEdit ?? null,
+              spoken: record.spoken === true,
             })
       if (record.command !== 'alone') blocks.push(...describeSteeredBefore(record.steered))
       // A narrated clip's transcript may still be on its way when the message is queued.
@@ -3078,6 +3113,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       selection: payload?.selection ?? message.context,
       viewport: payload?.viewport ?? null,
       ...(payload?.fix ? { fix: payload.fix } : {}),
+      ...(payload?.spoken ? { spoken: true as const } : {}),
     }
   }
 

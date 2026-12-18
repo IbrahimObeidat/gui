@@ -25,6 +25,7 @@ import type {
   KeepAwakeMode,
   MorphEvent,
   OutsideClient,
+  PageCommentOptions,
   PanelEdge,
   PickOverlayState,
   Point,
@@ -74,6 +75,7 @@ export const Invoke = {
   githubClone: 'github:clone',
   newProject: 'project:new',
   send: 'chat:send',
+  sendPageComment: 'pick:send-comment',
   restoreTurn: 'chat:restore',
   arrangeSelection: 'chat:arrange-selection',
   redo: 'chat:redo',
@@ -619,6 +621,13 @@ export interface GuiApi {
   setPickNoteDraft(draft: { id: string; text: string } | null): void
   /** Submits current Design-mode picks/notes to any outside agent waiting on `gui_wait_for_feedback` */
   submitPickFeedback(): void
+  /**
+   * A comment typed at the page (the pick overlay's field, or the phone's in the chrome): sends
+   * `text` into this tab's chat as a message, with everything picked, as the chat's box would.
+   * `other` (⌘↩) does the other of queue or steer; `spoken` says it was said aloud. Resolves
+   * whether the chat took it.
+   */
+  sendPageComment(text: string, options: PageCommentOptions): Promise<boolean>
   /** The same over the phone's screen, in its pixels; the chrome only */
   pickDeviceArea(session: string, rect: DeviceRect): void
   /** A click there picks the Expo app's view at `at`; the chrome only */

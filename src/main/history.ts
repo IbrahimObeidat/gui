@@ -79,6 +79,8 @@ export interface SavedQueued {
   viewport: PromptViewport | null
   /** "Fix with agent" waiting its turn */
   fix?: 'startup'
+  /** Said aloud: its prompt says a word may be misheard */
+  spoken?: true
 }
 
 const dir = () => join(app.getPath('userData'), 'chats')

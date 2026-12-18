@@ -138,6 +138,7 @@ const api: GuiApi = {
   setPickNoteEditing: send(Send.setPickNoteEditing),
   setPickNoteDraft: send(Send.setPickNoteDraft),
   submitPickFeedback: send(Send.submitPickFeedback),
+  sendPageComment: (text, options) => legacyInvoke(Invoke.sendPageComment, text, options),
   pickDeviceArea: send(Send.pickDeviceArea),
   pickDeviceView: send(Send.pickDeviceView),
   editPreviewText: send(Send.editPreviewText),

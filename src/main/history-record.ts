@@ -243,7 +243,7 @@ function settleQueue(value: unknown): SavedQueued[] | undefined {
   if (!Array.isArray(value)) return undefined
   const queue = value.flatMap((entry): SavedQueued[] => {
     if (!entry || typeof entry !== 'object') return []
-    const { message, images, selection, viewport, fix } = entry as Record<string, unknown>
+    const { message, images, selection, viewport, fix, spoken } = entry as Record<string, unknown>
     if (!message || typeof message !== 'object') return []
     const { id, prompt, context, attachments, recordings, followUp } = message as Record<
       string,
@@ -266,6 +266,7 @@ function settleQueue(value: unknown): SavedQueued[] | undefined {
         selection: Array.isArray(selection) ? settleContext(selection) : picked,
         viewport: isViewport(viewport) ? viewport : null,
         ...(fix === 'startup' ? { fix } : {}),
+        ...(spoken === true ? { spoken } : {}),
       },
     ]
   })

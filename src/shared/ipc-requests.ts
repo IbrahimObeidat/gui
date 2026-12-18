@@ -29,6 +29,7 @@ export interface AllIpcRequests {
   [Invoke.githubClone]: Contract<'cloneGitHub'>
   [Invoke.newProject]: Contract<'newProject'>
   [Invoke.send]: Contract<'send'>
+  [Invoke.sendPageComment]: Contract<'sendPageComment'>
   [Invoke.restoreTurn]: Contract<'restoreTurn'>
   [Invoke.arrangeSelection]: Contract<'arrangeSelection'>
   [Invoke.redo]: Contract<'redo'>
