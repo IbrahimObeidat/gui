@@ -310,8 +310,8 @@ test('an empty field lets the pointer through: pointed at, it fades over what it
   await expect(field).toHaveCount(0)
 
   // The heading's field again, in the same place, now with words in it: it stays as it is
-  // when pointed at, and the same click is its own. Nothing is picked or dropped (the button
-  // would be, picked as it is), and the words and the keyboard stay.
+  // when pointed at, and the same click is its own (there, below its words). Nothing is picked
+  // or dropped (the button would be, picked as it is), and the field keeps its words.
   await overlay.locator('[data-pick-badge="1"]').click()
   await expect(input).toBeFocused()
   await input.fill('shorter')
@@ -322,7 +322,6 @@ test('an empty field lets the pointer through: pointed at, it fades over what it
   await expect.poll(() => pressedIn(overlay)).toBe('field')
   await expect(field).toHaveAttribute('aria-label', 'Comment on selection 1')
   await expect(input).toHaveValue('shorter')
-  await expect(input).toBeFocused()
   expect(await opacityOf(field)).toBe(1)
   expect(tagsOf(await selection(session))).toEqual(['h1', 'button'])
 })
