@@ -151,6 +151,8 @@ export function PickNoteField({
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, MAX_NOTE_INPUT_HEIGHT)}px`
+    // Words still coming: the newest stay in sight.
+    if (saying) el.scrollTop = el.scrollHeight
   }, [shown])
 
   const stop = (event: ReactPointerEvent) => event.stopPropagation()
