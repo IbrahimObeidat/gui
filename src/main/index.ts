@@ -1526,6 +1526,18 @@ function registerIpc() {
     if (isString(id) && isString(text)) tab.setPickNoteDraft({ id, text })
   })
   onPickUi(Send.submitPickFeedback, (tab) => tab.submitPickFeedback())
+  // A comment typed at the page goes into the chat: from the pick overlay's field, or the
+  // phone's in the window chrome, as pick notes do.
+  handleLegacy(Invoke.sendPageComment, (event, text: unknown, options: unknown) => {
+    const tab = tabFor(event)
+    if (!tab || !isString(text)) return false
+    if (!tab.ownsPicker(event.sender) && windowFor(event)?.win.webContents !== event.sender)
+      return false
+    const { other, spoken } = (options ?? {}) as Record<string, unknown>
+    const flag = (value: unknown) => value === undefined || typeof value === 'boolean'
+    if (!flag(other) || !flag(spoken)) return false
+    return tab.sendPageComment(text, { other: other === true, spoken: spoken === true })
+  })
   onWindow(Send.pickDeviceArea, (win, session, rect) => {
     if (isString(session) && isRect(rect))
       win.activeTab.pickDeviceArea(session, deviceRect(rect.x, rect.y, rect.width, rect.height))

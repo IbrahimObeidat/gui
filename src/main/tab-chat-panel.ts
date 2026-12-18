@@ -897,24 +897,16 @@ export class ChatPanel {
   }
 
   /**
-   * A pick landed: the keyboard goes to the message box, where its marker is, and picking goes
-   * on. As a pick always has, it brings the chat back to write about it (out of focus mode,
-   * or ⌘B's hiding), docked, floating or popped out as it was.
+   * A pick landed, and picking goes on: as a pick always has, it brings the chat back (out of
+   * focus mode, or ⌘B's hiding), docked, floating or popped out as it was, where its marker
+   * is. The keyboard stays at the page, in the pick's comment field.
    */
-  focusAfterPick() {
+  showAfterPick() {
     if (!this.tab.hasProject || this.tab.state.remote) return
     this.tab.leaveFocusMode()
     this.cancelCollapse()
     this.untuck()
-    if (this.popout) {
-      if (!this.tab.host.isActive(this.tab)) return
-      focusWindow(this.popout)
-    } else {
-      this.showPanel()
-      if (!this.tab.host.isActive(this.tab)) return
-    }
-    this.tab.chatView.webContents.focus()
-    this.tab.sendChat(Events.chatFocus, null)
+    if (!this.popout) this.showPanel()
   }
 
   /** Brings the chat back in the window if ⌘B hid it. */

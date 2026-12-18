@@ -83,6 +83,7 @@ import {
   isTerminalId,
   type MorphKind,
   type NodeSetup,
+  type PageCommentOptions,
   type PanelEdge,
   type PhonePicks,
   type Picked,
@@ -3734,6 +3735,32 @@ export class ProjectTab implements ChatPanelOwner {
     this.activeNoteDraft = draft
   }
 
+  /**
+   * A comment typed at the page in Design mode: `text` goes into this tab's chat as a message,
+   * with everything picked (each with its note), as the chat's box would send it
+   * (ChatController.sendComment). `other` (⌘↩) does the other of queue or steer; `spoken`: it
+   * was said aloud. False when the chat didn't take it: a remote tab, whose picks are for
+   * outside agents, or Design mode is off, as it is once the opening it was typed in closes.
+   */
+  sendPageComment(text: string, { other = false, spoken = false }: PageCommentOptions): boolean {
+    const chat = this.resources.chat
+    if (this.disposed || this.state.remote || !chat || !this.state.preview.selecting) return false
+    if (!text.trim()) return false
+    // The field's words are the message: a note its pick held goes in their place, so the
+    // agent doesn't read them twice.
+    const field = this.activeNoteDraft
+    const held = field && chat.meta.selection.find((picked) => picked.id === field.id)?.note
+    if (field && held) chat.setPickNote(field.id, '')
+    if (!chat.sendComment(text, { other, spoken })) {
+      if (field && held) chat.setPickNote(field.id, held)
+      return false
+    }
+    this.activeNoteDraft = null
+    // A message from outside the chat: the chat shows it going, as a text edit's does.
+    if (this.panel.untuck()) this.layout()
+    return true
+  }
+
   /** Resolves queued pick IDs against the live selection so notes are fresh and removals apply. */
   private consumePendingFeedback(): { picks: Picked[]; cursor: number } | null {
     const pending = this.pendingFeedback
@@ -4531,9 +4558,10 @@ export class ProjectTab implements ChatPanelOwner {
   }
 
   /**
-   * Reads a pick and puts it in the selection, after what's there; the keyboard goes to the
-   * message box, where its marker is. `pending` is outlined meanwhile (null: it's on the
-   * phone's screen). A pick that failed says why in the composer; null is one that was dropped.
+   * Reads a pick and puts it in the selection, after what's there, and opens its comment
+   * field with the keyboard in it (its note, on a remote tab). `pending` is outlined meanwhile
+   * (null: it's on the phone's screen). A pick that failed says why in the composer; null is
+   * one that was dropped.
    */
   private async readPick(
     pending: Outlined | null,
@@ -4569,15 +4597,14 @@ export class ProjectTab implements ChatPanelOwner {
       this.cancelRehighlight()
       this.addPick(picked)
       if (!isRemote) {
-        this.panel.focusAfterPick()
+        this.panel.showAfterPick()
         if (pending) this.panel.dodge(picked.rect, this.placement, this.emulation.scale)
         else if (picked.phone) {
           const { bounds, scale } = placeFrame(picked.viewport, this.previewArea())
           this.panel.dodge(picked.rect, bounds, scale)
         }
-      } else if (pending) {
-        this.picker.requestNote(picked.id)
       }
+      if (pending) this.picker.requestNote(picked.id)
     } catch (error) {
       if (isRemote || !chat || chat !== this.resources.chat || dropped()) return
       const message = error instanceof Error ? error.message : String(error)
@@ -4744,6 +4771,7 @@ export class ProjectTab implements ChatPanelOwner {
     })
     if (this.pendingPick) outlined.push(this.pendingPick)
     this.picker.setAutoNote(this.state.remote !== null)
+    this.picker.setComments(this.state.remote === null && this.resources.chat !== null)
     this.picker.setOutlined(outlined)
     this.syncPhonePicks()
   }

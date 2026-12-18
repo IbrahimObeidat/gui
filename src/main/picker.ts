@@ -95,6 +95,8 @@ export class Picker {
   private resolvedTimer: NodeJS.Timeout | null = null
   private autoNote = false
   private feedbackListening = false
+  /** The tab's chat takes a message: the field is a comment that Return sends there */
+  private comments = false
   private notePrompt: { id: string; seq: number } | null = null
   private noteSeq = 0
   private editingNote = false
@@ -204,6 +206,12 @@ export class Picker {
     this.schedule()
   }
 
+  setComments(on: boolean) {
+    if (this.comments === on) return
+    this.comments = on
+    this.schedule()
+  }
+
   /**
    * Briefly displays a green check + fade-out animation over picks that were just resolved or
    * delivered while Design mode is active, using their last-measured overlay rectangles.
@@ -294,6 +302,7 @@ export class Picker {
         picked: [],
         autoNote: this.autoNote,
         feedbackListening: this.feedbackListening,
+        chat: this.comments,
         notePrompt: null,
         busy: this.busy,
         scale: this.scale(),
@@ -686,6 +695,7 @@ export class Picker {
               ...(this.resolvedPicks.length ? { resolved: this.resolvedPicks } : {}),
               autoNote: this.autoNote,
               feedbackListening: this.feedbackListening,
+              chat: this.comments,
               notePrompt: this.notePrompt,
               busy: this.busy,
               scale: this.scale(),
