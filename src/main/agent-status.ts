@@ -288,8 +288,7 @@ export class AgentHealthStore extends EventEmitter<{ change: [health: AgentHealt
     const pinned = pinnedAgent(id)
     if (pinned) forgetBinaries(pinned)
     await this.rescan()
-    const agent = this.health.get(id)
-    if (agent?.enabled && this.checkable(agent)) await this.check(id)
+    await this.check(id)
   }
 
   /**
