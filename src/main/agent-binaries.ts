@@ -176,8 +176,13 @@ export async function cliVersion(path: string, env: NodeJS.ProcessEnv) {
   return (await readCliVersion(path, env)).version
 }
 
-/** The user's own install: first on their login-shell PATH, then where installers put it. */
-async function findInstalled(id: PinnedAgentId) {
+/**
+ * The user's own install: first on their login-shell PATH, then where installers put it. One
+ * Gui can run wins over one before it that it can't: an old copy can linger ahead of the one
+ * the user runs (a global npm install left behind by Claude Code's own installer, whose
+ * `claude` is often a shell alias to ~/.claude/local). Else the first, to say why it can't.
+ */
+async function findInstalled(id: PinnedAgentId, spec: AgentBinary) {
   const env = await getShellEnv()
   const home = homedir()
   const dirs = [
@@ -186,6 +191,7 @@ async function findInstalled(id: PinnedAgentId) {
     ...SYSTEM_BIN_DIRS,
   ]
   const seen = new Set<string>()
+  let first: { path: string; version: string } | null = null
   for (const dir of dirs) {
     if (!dir || seen.has(dir)) continue
     seen.add(dir)
@@ -194,9 +200,11 @@ async function findInstalled(id: PinnedAgentId) {
     const path = join(dir, IS_WINDOWS ? `${COMMANDS[id]}.exe` : COMMANDS[id])
     if (!(await isExecutable(path))) continue
     const version = await cliVersion(path, env)
-    if (version) return { path, version }
+    if (!version) continue
+    if (compatible(id, version, spec)) return { path, version }
+    first ??= { path, version }
   }
-  return null
+  return first
 }
 
 async function resolve(id: PinnedAgentId): Promise<BinaryStatus> {
@@ -206,7 +214,7 @@ async function resolve(id: PinnedAgentId): Promise<BinaryStatus> {
   if (await isExecutable(own)) {
     return { kind: 'ready', binary: { path: own, version: spec.cliVersion, source: 'gui' } }
   }
-  const found = await findInstalled(id)
+  const found = await findInstalled(id, spec)
   if (found && compatible(id, found.version, spec)) {
     return { kind: 'ready', binary: { ...found, source: 'yours' } }
   }
