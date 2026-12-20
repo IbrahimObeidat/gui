@@ -39,6 +39,8 @@ function page(delay = 0) {
     blind: false,
     jump: 0,
     disturbance: null as Disturbance | null,
+    /** What happens while it's traced */
+    tracing: () => {},
   }
   const log: string[] = []
   const ended: Unanswered[] = []
@@ -71,6 +73,7 @@ function page(delay = 0) {
     {
       trace: async (pid) => {
         log.push(`trace ${pid}`)
+        state.tracing()
         await sleep(WAIT / 3)
       },
       revive: (unanswered) => {
@@ -161,13 +164,15 @@ test('a page that is loading or being debugged is not asked', async () => {
 })
 
 test('a page that crashed, or loads again, meanwhile is not ended', async () => {
-  for (const meanwhile of ['crashed', 'loads again'] as const) {
+  for (const meanwhile of ['crashed', 'loads again', 'loads again as it is traced'] as const) {
     const { wc, state, log, stop } = page(Infinity)
+    if (meanwhile === 'loads again as it is traced')
+      state.tracing = () => wc.emit('did-start-loading')
     wc.emit('focus')
     await sleep(WAIT)
     if (meanwhile === 'crashed') state.pid = 2
     // A reload in the same process: the old page never answers, and the new one isn't asked.
-    else wc.emit('did-start-loading')
+    else if (meanwhile === 'loads again') wc.emit('did-start-loading')
     await settled()
     stop()
     expect(log).not.toContain('revive')
@@ -233,6 +238,22 @@ test('a wait main or the machine held up does not count', async () => {
   frozen.stop()
   expect(frozen.log).toEqual(['trace 1', 'revive'])
   expect(frozen.ended).toEqual([expect.objectContaining({ state: 'idle', heldUp: 1 })])
+})
+
+test('a page asked while main is held up every wait is left alone, and asked again later', async () => {
+  const { wc, state, log, stop } = page(Infinity)
+  const holdUp = setInterval(() => {
+    state.jump += WAIT * 2
+  }, WAIT / 2)
+  wc.emit('focus')
+  await longest()
+  clearInterval(holdUp)
+  expect(log).toEqual([])
+  wc.emit('focus')
+  await settled()
+  stop()
+  expect(state.asked).toBe(2)
+  expect(log).toEqual(['trace 1', 'revive'])
 })
 
 test('just after the machine wakes, an idle page is given time', async () => {

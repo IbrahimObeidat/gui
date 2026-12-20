@@ -43,12 +43,12 @@ export interface Unanswered {
    * time couldn't be read.
    */
   state: 'busy' | 'waiting' | 'idle' | 'unknown'
-  /** How long it had to answer, without the time main or the machine was held up */
+  /** How long it had to answer, without the waits main or the machine held up */
   ms: number
   /** Shares of one core the page, and the rest of Gui, used over its last wait */
   page: number | null
   rest: number | null
-  /** Waits that ran long because main or the machine was held up; they don't count */
+  /** Waits that ran long because main or the machine was held up, which don't count */
   heldUp: number
   /** It was asked just after the machine woke, or Gui's GPU process went away */
   after: Disturbance['by'] | null
@@ -146,37 +146,47 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
       .then(() => {
         answered = true
       })
+    // Crashed, loading again or being debugged: not frozen, or not to be judged.
+    const gone = () =>
+      wc.isDestroyed() ||
+      wc.getOSProcessId() !== pid ||
+      loads !== loadsAsked ||
+      wc.isLoadingMainFrame() ||
+      wc.isDevToolsOpened()
     // Its processes' CPU times are read only once it hasn't answered: a page that does costs
     // nothing more.
     let before: readonly ProcessCpu[] | null = null
     let waited = 0
-    let heldUp = 0
+    let fair = 0
     let inRow = 0
-    for (let waits = 1; ; waits++) {
+    let heldUp = 0
+    for (;;) {
       const started = now()
       await Promise.race([answer, sleep(wait)])
-      if (answered) return
-      const gone = wc.isDestroyed() || wc.getOSProcessId() !== pid || loads !== loadsAsked
-      if (gone || wc.isLoadingMainFrame() || wc.isDevToolsOpened()) return
+      if (answered || gone()) return
       const took = now() - started
       const after = watch.processes()
       const seen = look(pid, before, after, took)
       before = after
       // A wait that ran long is main or the whole machine held up (it slept): the answer may
-      // be waiting behind it, so it doesn't count, and the next two have to.
+      // be waiting behind it, so it doesn't count, and the next two have to. Held up that
+      // often, it can't be told; it's asked again when turned to.
       if (took > wait * 1.5) {
-        heldUp++
         inRow = 0
-      } else inRow++
-      waited += Math.min(took, wait)
+        if (++heldUp >= MOST_WAITS) return
+        continue
+      }
+      inRow++
+      fair++
+      waited += took
       const disturbed = watch.disturbance()
       const shaken = disturbed !== null && disturbed.at > asked - MOST_WAITS * wait
       const calm = !disturbed || now() - disturbed.at > MOST_WAITS * wait
       const stuck = inRow >= 2 && calm && (seen.state === 'idle' || seen.state === 'unknown')
-      if (!stuck && waits < MOST_WAITS) continue
+      if (!stuck && fair < MOST_WAITS) continue
       // A moment for an answer behind the last wait: on Windows and Linux, nothing is traced.
       await Promise.all([watch.trace(pid), Promise.race([answer, sleep(wait / 8)])])
-      if (answered || wc.isDestroyed() || wc.getOSProcessId() !== pid) return
+      if (answered || gone()) return
       watch.revive({ ...seen, ms: waited, heldUp, after: shaken ? disturbed.by : null })
       return
     }
