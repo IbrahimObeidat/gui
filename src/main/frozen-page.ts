@@ -11,17 +11,19 @@ const MOST_WAITS = 15
 /** Of one core, over a wait: a page that used this much is busy, not stuck. */
 const BUSY_PAGE = 0.1
 /**
- * Of one core, over a wait: Gui's main, GPU and helper processes together working this hard
- * may be what an idle page is waiting on (a paste being encoded, shaders compiling).
+ * Of one core, over a wait: Gui's main and GPU processes together working this hard may be
+ * what an idle page is waiting on (a pasted image being encoded, shaders compiling).
  */
 const BUSY_REST = 0.5
+/** The processes a page waits on: main, for the clipboard and fonts, and the GPU process. */
+const REST = new Set(['Browser', 'GPU'])
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /** One of Gui's processes and the CPU time it has used, as `app.getAppMetrics()` lists it. */
 export interface ProcessCpu {
   pid: number
-  /** `Tab` for a page; `Browser`, `GPU`, `Utility` and so on for the rest of Gui */
+  /** `Tab` for a page, `Browser` for main, `GPU`, `Utility` and so on */
   type: string
   /** Seconds of CPU since it started; unset where Electron can't tell */
   cpu?: number
@@ -40,14 +42,14 @@ export interface Unanswered {
   /** What it was asked after: it got the keyboard, a key, or a click */
   asked: 'keyboard' | 'key' | 'click'
   /**
-   * busy: it kept computing. waiting: it sat idle while the rest of Gui worked, which it may
-   * have been waiting on. idle: it sat idle, and so did the rest of Gui. unknown: its CPU
+   * busy: it kept computing. waiting: it sat idle while Gui's main or GPU process worked,
+   * which it may have been waiting on. idle: it sat idle, and so did they. unknown: its CPU
    * time couldn't be read.
    */
   state: 'busy' | 'waiting' | 'idle' | 'unknown'
   /** How long it had to answer, without the waits main or the machine held up */
   ms: number
-  /** Shares of one core the page, and the rest of Gui, used over its last wait */
+  /** Shares of one core the page, and Gui's main and GPU processes, used over its last wait */
   page: number | null
   rest: number | null
   /** Waits that ran long because main or the machine was held up, which don't count */
@@ -84,11 +86,11 @@ export function look(
   const mine = after.find((process) => process.pid === pid)
   const page = mine ? used(mine) : null
   if (page === null || ms <= 0) return { state: 'unknown', page: null, rest: null }
-  // Other pages are left out: the user's own previews may compute all they like, and no page
-  // waits on another.
+  // Not other pages, or helpers like the iPhone's: the user's own previews may compute all
+  // they like, and no page waits on them.
   let rest = 0
   for (const process of after) {
-    if (process.pid !== pid && process.type !== 'Tab') rest += used(process) ?? 0
+    if (process.pid !== pid && REST.has(process.type)) rest += used(process) ?? 0
   }
   const seconds = ms / 1000
   const share = { page: page / seconds, rest: rest / seconds }
@@ -105,7 +107,7 @@ export function stoppedResponding({ asked, state, ms, page, rest, heldUp, after 
   const to = asked === 'keyboard' ? 'the keyboard' : `a ${asked}`
   return [
     `stopped responding to ${to}: ${state} ${Math.round(ms / 1000)} s`,
-    page !== null && rest !== null && `page cpu ${percent(page)}, rest cpu ${percent(rest)}`,
+    page !== null && rest !== null && `page cpu ${percent(page)}, main+gpu cpu ${percent(rest)}`,
     heldUp > 0 && `${heldUp} held up`,
     after === 'wake' && 'after a wake',
     after === 'gpu' && 'after a GPU restart',
@@ -122,8 +124,8 @@ export function stoppedResponding({ asked, state, ms, page, rest, heldUp, after 
  * after the user turns to it: it got the keyboard, a key, or a click.
  *
  * Not answering isn't enough to end it: a page may only be busy (a long chat drawn on a slow
- * laptop), or waiting on the rest of Gui. One whose process sits idle for two waits in a row,
- * while the rest of Gui does too, is stuck, and is ended at once. One that keeps computing, or
+ * laptop), or waiting on Gui's main or GPU process. One whose process sits idle for two waits
+ * in a row, while those do too, is stuck, and is ended at once. One that keeps computing, or
  * waits while Gui works, is given until `MOST_WAITS`. So is one asked just after the machine
  * wakes, or Gui's GPU process goes away, as a page comes back from those slowly.
  */

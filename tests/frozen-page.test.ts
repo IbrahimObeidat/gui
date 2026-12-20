@@ -288,20 +288,23 @@ test('a page whose CPU time cannot be read is ended as before, once idle or not'
   expect(ended).toEqual([expect.objectContaining({ state: 'unknown', page: null, rest: null })])
 })
 
-test('what a page did is read from its own process and the rest of Gui, never other pages', () => {
+test('what a page did is read from its own process, main and the GPU process', () => {
   const before = [
     { pid: 1, type: 'Tab', cpu: 10 },
     { pid: 2, type: 'Browser', cpu: 5 },
     { pid: 3, type: 'GPU', cpu: 7 },
     { pid: 4, type: 'Tab', cpu: 0 },
+    { pid: 5, type: 'Utility', cpu: 0 },
   ]
   const after = (page: number, browser: number, gpu: number) => [
     { pid: 1, type: 'Tab', cpu: 10 + page },
     { pid: 2, type: 'Browser', cpu: 5 + browser },
     { pid: 3, type: 'GPU', cpu: 7 + gpu },
+    // Another page, and a helper (the iPhone's): neither is waited on.
     { pid: 4, type: 'Tab', cpu: 100 },
+    { pid: 5, type: 'Utility', cpu: 100 },
     // Started meanwhile: it has no earlier time to count from.
-    { pid: 5, type: 'Utility', cpu: 50 },
+    { pid: 6, type: 'GPU', cpu: 50 },
   ]
   const busy = look(1, before, after(2, 0, 0), 2000)
   expect(busy.state).toBe('busy')
@@ -327,7 +330,7 @@ test('a crash report says how a page that stopped answering looked, in fixed wor
     after: null,
   }
   expect(stoppedResponding(unanswered)).toBe(
-    'stopped responding to the keyboard: idle 4 s, page cpu 0%, rest cpu 3%',
+    'stopped responding to the keyboard: idle 4 s, page cpu 0%, main+gpu cpu 3%',
   )
   expect(
     stoppedResponding({
@@ -338,7 +341,7 @@ test('a crash report says how a page that stopped answering looked, in fixed wor
       page: 0.97,
       heldUp: 2,
     }),
-  ).toBe('stopped responding to a click: busy 30 s, page cpu 97%, rest cpu 3%, 2 held up')
+  ).toBe('stopped responding to a click: busy 30 s, page cpu 97%, main+gpu cpu 3%, 2 held up')
   expect(
     stoppedResponding({
       ...unanswered,
