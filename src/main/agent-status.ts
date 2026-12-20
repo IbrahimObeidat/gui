@@ -415,13 +415,30 @@ export class AgentHealthStore extends EventEmitter<{ change: [health: AgentHealt
     return agent.status !== 'not-installed' || pinnedAgent(agent.id) !== null
   }
 
-  /** One operation per agent at a time; a second request joins the one in progress. */
+  /**
+   * One operation per agent at a time; a second request joins the one in progress. It never
+   * rejects, since most callers don't wait on it: what it didn't expect is the agent's error.
+   */
   private exclusive(id: AgentId, run: () => Promise<void>) {
     const pending = this.running.get(id)
     if (pending) return pending
-    const task = run().finally(() => this.running.delete(id))
+    const task = run()
+      .catch((error: unknown) => this.unexpected(id, error))
+      .finally(() => this.running.delete(id))
     this.running.set(id, task)
     return task
+  }
+
+  /** A check, download or sign-in failed where it didn't catch it: shown, never thrown. */
+  private unexpected(id: AgentId, error: unknown) {
+    console.error(`[gui] setting up ${id} failed`, error)
+    try {
+      this.countUnavailable(id, agentUnavailable(error))
+      const { message, detail } = describeError(error)
+      this.set(id, { status: 'error', message, detail, progress: null, models: null })
+    } catch (again) {
+      console.error(`[gui] ${id} could not show that it failed`, again)
+    }
   }
 
   private async signInInTerminal(id: AgentId) {
@@ -554,12 +571,14 @@ export class AgentHealthStore extends EventEmitter<{ change: [health: AgentHealt
       }
     }
 
-    const dir = join(app.getPath('userData'), 'agent-check')
-    await mkdir(dir, { recursive: true, mode: 0o700 })
-    if (this.disposed) return
-    const session = new AgentSession(id, dir, noopHandlers)
-    this.sessions.add(session)
+    let session: AgentSession | null = null
     try {
+      // In the check: a folder the system won't make (Windows has said ENOENT) is its error.
+      const dir = join(app.getPath('userData'), 'agent-check')
+      await mkdir(dir, { recursive: true, mode: 0o700 })
+      if (this.disposed) return
+      session = new AgentSession(id, dir, noopHandlers)
+      this.sessions.add(session)
       const info = await withTimeout(
         session.start({ mcpServers: [], authenticate }),
         authenticate ? SIGN_IN_TIMEOUT_MS : CHECK_TIMEOUT_MS,
@@ -594,8 +613,10 @@ export class AgentHealthStore extends EventEmitter<{ change: [health: AgentHealt
         })
       }
     } finally {
-      this.sessions.delete(session)
-      session.dispose()
+      if (session) {
+        this.sessions.delete(session)
+        session.dispose()
+      }
     }
   }
 

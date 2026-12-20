@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AGENTS, type AgentHealth, type AgentId, type ModelSettings } from '../../src/shared/types'
@@ -212,6 +212,44 @@ test('an agent gone since Gui found it reads Not installed, not an error to try 
   await store.check('opencode')
   expect(statusOf('opencode')).toBe('not-installed')
   expect(store.list().find((agent) => agent.id === 'opencode')?.message ?? null).toBeNull()
+})
+
+const messageOf = (id: AgentId) => store.list().find((agent) => agent.id === id)?.message
+
+test('a check whose folder can’t be made says so as its error, and checks again once it can', async () => {
+  setPrefs({ disabledAgents: [] })
+  // The folder checks start agents in can't be made (Windows has said ENOENT for it).
+  const folder = join(userData, 'agent-check')
+  writeFileSync(folder, '')
+  store = new AgentHealthStore()
+  await store.checkOnLaunch('claude')
+  expect(statusOf('claude')).toBe('error')
+  expect(statusOf('codex')).toBe('error')
+  expect(messageOf('claude')).toContain('agent-check')
+  // An agent picked later: the same, rather than a rejection nothing handles.
+  await store.check('opencode')
+  expect(statusOf('opencode')).toBe('error')
+  expect(started).toEqual([])
+
+  rmSync(folder)
+  await store.check('claude')
+  expect(statusOf('claude')).toBe('ready')
+})
+
+test('a check never rejects: what it didn’t expect shows as the agent’s error', async () => {
+  setPrefs({ disabledAgents: [] })
+  store = new AgentHealthStore()
+  let throwing = true
+  store.on('change', (health) => {
+    if (!throwing || health.find((agent) => agent.id === 'opencode')?.status !== 'checking') return
+    throwing = false
+    throw new Error('A window went away.')
+  })
+  await store.check('opencode')
+  expect(statusOf('opencode')).toBe('error')
+  expect(messageOf('opencode')).toBe('A window went away.')
+  await store.check('opencode')
+  expect(statusOf('opencode')).toBe('ready')
 })
 
 test('after launch, every other agent switched on is checked, two at a time', async () => {
