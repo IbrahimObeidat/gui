@@ -1,4 +1,4 @@
-import { systemPreferences, type WebContents, WebContentsView } from 'electron'
+import { app, systemPreferences, type WebContents, WebContentsView } from 'electron'
 import {
   pagePoint,
   pageRectFrom,
@@ -58,9 +58,12 @@ const BAR_MAX_THROW_SPEED = 8000
 /**
  * How soon a second click on the spot a click picked makes it a double-click (an edit of the
  * text there, which drops the pick): the Mac's own double-click interval, kept to a sensible
- * range.
+ * range. Unpackaged builds take GUI_E2E_DOUBLE_CLICK_MS over it, so an end-to-end test can make
+ * it longer than any machine takes to read a pick (pick.spec).
  */
 function doubleClickMs() {
+  const forced = app.isPackaged ? 0 : Number(process.env.GUI_E2E_DOUBLE_CLICK_MS)
+  if (forced > 0) return forced
   if (!IS_MAC) return 400
   const seconds = systemPreferences.getUserDefault('com.apple.mouse.doubleClickThreshold', 'double')
   return seconds > 0 ? Math.min(Math.max(seconds * 1000, 200), 800) : 400

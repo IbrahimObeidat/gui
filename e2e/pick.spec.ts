@@ -559,13 +559,28 @@ test('under a pointer-events: none overlay, a disabled button and an icon are pi
   expect(heading.tag).toBe('h1')
 })
 
+/** The double-click interval the next test sets: far longer than reading a pick takes anywhere */
+const DOUBLE_CLICK_MS = 5000
+
 // Picking is what Design mode is for: a click picks at once, with no wait to see whether a
-// second click makes it a double-click (text-edit.spec), and its marker comes with it.
+// second click makes it a double-click (text-edit.spec), and its marker comes with it. The
+// double-click interval is stretched (GUI_E2E_DOUBLE_CLICK_MS), so a click that waited for a
+// second one can't pass for one that didn't, on however slow a machine.
 test('a click picks at once, and its marker comes without a wait', async ({ launch }) => {
-  const session = await launch({ fixture: 'vite' })
+  const session = await launch({
+    fixture: 'vite',
+    env: { GUI_E2E_DOUBLE_CLICK_MS: String(DOUBLE_CLICK_MS) },
+  })
   await session.waitForPreview()
   const box = await session.viewBox('button.counter')
   await session.startPicking()
+  // The interval the overlay goes by, from each state main sends it.
+  const overlay = await session.pickPage()
+  await overlay.evaluate(() => {
+    window.gui.onPickState((state) => {
+      Object.assign(window, { doubleClickMs: state.doubleClickMs })
+    })
+  })
   const started = performance.now()
   await session.overlayGesture(centerOf(box))
   await waitFor(async () => (await selection(session)).length === 1, 'the pick', { interval: 10 })
@@ -573,9 +588,12 @@ test('a click picks at once, and its marker comes without a wait', async ({ laun
   await expect(markers(session)).toHaveCount(1, { timeout: 1000 })
   const marker = performance.now() - started
   console.log(`[e2e] click → pick ${Math.round(picked)} ms, marker ${Math.round(marker)} ms`)
-  // Reading the pick takes well under 300 ms here; a click that waited for a second one
-  // would take that long before it even began.
-  expect(picked).toBeLessThan(300)
+  // The overlay takes a second click within those 5 s as a double-click, yet the pick is in
+  // already: a click that waited to see would take all 5 s before it even began.
+  await expect
+    .poll(() => overlay.evaluate(() => (window as { doubleClickMs?: number }).doubleClickMs))
+    .toBe(DOUBLE_CLICK_MS)
+  expect(picked).toBeLessThan(DOUBLE_CLICK_MS)
   expect(await selecting(session)).toBe(true)
   const [only] = await selection(session)
   expect(only && !isRegion(only) ? only.tag : null).toBe('button')
