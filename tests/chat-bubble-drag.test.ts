@@ -168,6 +168,7 @@ function createPanelHarness({
         return docked
       },
       selection: [] as unknown[],
+      variations: null,
     },
     turnRunning: false,
     awaitingPermission: false,
@@ -215,7 +216,6 @@ function createPanelHarness({
     layout() {
       panel.layoutChat()
     },
-    chatPlaced: () => {},
     focusPage() {
       focusPageCalls++
       chatFocused = false
