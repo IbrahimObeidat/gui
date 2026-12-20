@@ -1249,7 +1249,7 @@ function EmptyState({ state }: { state: WindowState }) {
   const account = useAccount()
   // Gui needs an account before anything else; projects asked for meanwhile open after.
   if (!account) return null
-  if (needsSignIn(account)) return <SignIn />
+  if (needsSignIn(account)) return <SignIn note={account.note} />
   if (state.openRequest) return <OpenRequestCard request={state.openRequest} home={state.home} />
   return <StartScreen state={state} />
 }

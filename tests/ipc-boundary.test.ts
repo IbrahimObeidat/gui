@@ -36,7 +36,7 @@ test('typed request boundary permits chrome/settings and excludes agent content/
     },
     () => {
       calls++
-      return { configured: true, required: true, signedIn: true }
+      return { configured: true, required: true, signedIn: true, note: null }
     },
   )
   for (const role of ['chrome', 'settings'] as const)

@@ -16,7 +16,7 @@ import type { SignInResult } from './analytics-queue'
 import { replaceFile } from './atomic-file'
 import { openExternal } from './desktop-open'
 import { officialBuild } from './official-build'
-import { secureStorageProblem } from './secure-storage'
+import { NO_KEYRING, secureStorageProblem } from './secure-storage'
 
 declare const __GUI_ACCOUNTS_URL__: string
 
@@ -28,6 +28,14 @@ export const accountEvents = new EventEmitter<{ change: [] }>()
  * kept so: those sessions became Gui accounts on the service and still work.
  */
 const sessionFile = () => join(app.getPath('userData'), 'github-session')
+
+/**
+ * On Linux with no keyring, the only other store is the disk under a fixed key, so the session
+ * stays in memory instead, never on disk: signed in until Gui quits, and asked again next time.
+ * `noKeyring` once a sign-in this run found none: Gui asks the keyring only when signing in.
+ */
+let sessionInMemory: string | null = null
+let noKeyring = false
 
 export function serviceUrl() {
   const value = !app.isPackaged
@@ -69,7 +77,8 @@ export function accountState(): AccountState {
     configured: service,
     required:
       service && (officialBuild || (!app.isPackaged && process.env.GUI_ACCOUNT_REQUIRED === '1')),
-    signedIn: existsSync(sessionFile()),
+    signedIn: sessionInMemory !== null || existsSync(sessionFile()),
+    note: noKeyring ? NO_KEYRING : null,
   }
 }
 
@@ -80,6 +89,7 @@ export function mustSignIn() {
 }
 
 export async function savedSession(): Promise<string | null> {
+  if (sessionInMemory !== null) return sessionInMemory
   try {
     // Opening Projects should not ask for Keychain access before the user has signed in.
     const encrypted = await readFile(sessionFile())
@@ -94,6 +104,14 @@ export async function savedSession(): Promise<string | null> {
 let sessionEpoch = 0
 
 async function saveSession(token: string, shouldCommit?: () => boolean): Promise<boolean> {
+  if (noKeyring) {
+    if (shouldCommit && !shouldCommit()) return false
+    // A save to the file still under way is older: it gives way.
+    sessionEpoch++
+    sessionInMemory = token
+    accountEvents.emit('change')
+    return true
+  }
   await mkdir(app.getPath('userData'), { recursive: true, mode: 0o700 })
   const temporary = `${sessionFile()}.${randomUUID()}`
   const epoch = ++sessionEpoch
@@ -111,12 +129,14 @@ async function saveSession(token: string, shouldCommit?: () => boolean): Promise
     if (epoch === sessionEpoch) await forgetSession()
     return false
   }
+  sessionInMemory = null
   accountEvents.emit('change')
   return true
 }
 
 async function forgetSession() {
-  const had = existsSync(sessionFile())
+  const had = sessionInMemory !== null || existsSync(sessionFile())
+  sessionInMemory = null
   await rm(sessionFile(), { force: true })
   if (had) accountEvents.emit('change')
 }
@@ -292,9 +312,14 @@ async function begin(link: boolean): Promise<Attempt> {
   const problem = secureStorageProblem(process.platform, safeStorage.isEncryptionAvailable(), () =>
     safeStorage.getSelectedStorageBackend(),
   )
-  if (problem) {
+  if (problem && process.platform !== 'linux') {
     if (!link) track('signed_in', { result: 'no_keyring' })
     throw new Error(problem)
+  }
+  // Linux with no keyring signs in all the same, for this run (`sessionInMemory`).
+  if ((problem !== null) !== noKeyring) {
+    noKeyring = problem !== null
+    accountEvents.emit('change')
   }
   starting = (async () => {
     const server = createServer()

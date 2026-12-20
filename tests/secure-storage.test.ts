@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { KEYRING_HELP, linuxPasswordStore, secureStorageProblem } from '../src/main/secure-storage'
+import {
+  KEYRING_HELP,
+  linuxPasswordStore,
+  NO_KEYRING,
+  secureStorageProblem,
+} from '../src/main/secure-storage'
 
 const backend = (name: string) => () => name
 
@@ -18,22 +23,17 @@ describe('secureStorageProblem', () => {
     expect(secureStorageProblem('linux', false, backend('gnome_libsecret'))).toContain('keyring')
   })
 
-  test('Linux says a keyring must be running when libsecret finds no Secret Service', () => {
-    const problem = secureStorageProblem('linux', false, backend('gnome_libsecret'))
-    expect(problem).toContain('running and unlocked')
-    expect(problem).toContain('KeePassXC')
-  })
-
-  test('Linux says what to install, to open Gui again, and where the help is', () => {
+  test('Linux with no keyring says, in one line, that the sign-in isn’t kept and where the help is', () => {
     for (const problem of [
       secureStorageProblem('linux', false, backend('gnome_libsecret')),
       secureStorageProblem('linux', true, backend('basic_text')),
+      secureStorageProblem('linux', true, backend('unknown')),
     ]) {
-      expect(problem).toContain('GNOME Keyring')
-      expect(problem).toContain('quit Gui and open it again')
-      expect(problem).toEndWith(`Help: ${KEYRING_HELP}`)
+      expect(problem).toBe(NO_KEYRING)
     }
-    expect(secureStorageProblem('linux', true, backend('basic_text'))).toContain('KWallet on KDE')
+    expect(NO_KEYRING).toContain('can’t keep you signed in without a keyring')
+    expect(NO_KEYRING).toEndWith(`Help: ${KEYRING_HELP}`)
+    expect(NO_KEYRING).not.toContain('\n')
     expect(secureStorageProblem('darwin', false, backend('unknown'))).not.toContain(KEYRING_HELP)
   })
 

@@ -10,11 +10,11 @@ const CANCELLED = 'Sign-in was cancelled.'
 /** A usegui.com help page that a sign-in error ends with (secure-storage.ts `KEYRING_HELP`). */
 const HELP = /(https:\/\/usegui\.com\/\S*[^\s.,])/
 
-/** Why sign-in didn't start or finish, with the help page it names as a link. */
-export function SignInError({ message }: { message: string }) {
+/** Main's words, with the help page they name as a link. */
+function WithHelp({ message }: { message: string }) {
   const [before, help, after] = message.split(HELP)
   return (
-    <InlineError>
+    <>
       {before}
       {help && (
         <a
@@ -27,6 +27,15 @@ export function SignInError({ message }: { message: string }) {
         </a>
       )}
       {after}
+    </>
+  )
+}
+
+/** Why sign-in didn't start or finish, with the help page it names as a link. */
+export function SignInError({ message }: { message: string }) {
+  return (
+    <InlineError>
+      <WithHelp message={message} />
     </InlineError>
   )
 }
@@ -34,9 +43,9 @@ export function SignInError({ message }: { message: string }) {
 /**
  * The start screen until there's a Gui account. Signing in happens in the browser, on WorkOS
  * AuthKit (Google, GitHub, or email); once it's done, main tells every window and this
- * goes away.
+ * goes away. `note`: why the sign-in won't be kept, once main knows (`AccountState`).
  */
-export function SignIn() {
+export function SignIn({ note }: { note: string | null }) {
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -81,6 +90,12 @@ export function SignIn() {
         <Button variant="primary" size="lg" className="self-start" onClick={signIn}>
           Sign in
         </Button>
+      )}
+
+      {note && (
+        <p className="text-pretty text-small text-muted">
+          <WithHelp message={note} />
+        </p>
       )}
 
       {error && <SignInError message={error} />}

@@ -2,6 +2,12 @@
 export const KEYRING_HELP = 'https://usegui.com/docs#linux-keyring'
 
 /**
+ * What the sign-in screen says on Linux with no keyring, where Gui signs in all the same and
+ * keeps the session in memory until it quits (account.ts).
+ */
+export const NO_KEYRING = `Gui can’t keep you signed in without a keyring, so it asks each time it opens. Help: ${KEYRING_HELP}`
+
+/**
  * Why the session can't be kept safely on this machine, or null when it can. On Linux,
  * Electron's `basic_text` store uses a fixed key, so it counts as no store; so does
  * `unknown`, which Electron reports only before the app is ready. `gnome_libsecret` that
@@ -18,9 +24,7 @@ export function secureStorageProblem(
     return available ? null : 'Secure storage is unavailable. Signing in needs the system keychain.'
   const backend = linuxBackend()
   if (available && backend !== 'basic_text' && backend !== 'unknown') return null
-  if (backend === 'gnome_libsecret')
-    return `Signing in needs a keyring, such as GNOME Keyring or KeePassXC, running and unlocked. Start one, then quit Gui and open it again. Help: ${KEYRING_HELP}`
-  return `Signing in needs a keyring: GNOME Keyring with libsecret, or KWallet on KDE. Set one up, then quit Gui and open it again. Help: ${KEYRING_HELP}`
+  return NO_KEYRING
 }
 
 /**

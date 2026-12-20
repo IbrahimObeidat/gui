@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, mock, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -18,6 +18,12 @@ let onOpened: (() => void) | null = null
 let onEncrypt: (() => void) | null = null
 let beforeReplace: (() => Promise<void>) | null = null
 let encryption = true
+/** The Linux store Electron reports, when not the one `encryption` implies */
+let backend: string | null = null
+/** The platform account.ts sees: the keyring cases are Linux's, the Keychain one a Mac's. */
+const realPlatform = process.platform
+const onPlatform = (platform: NodeJS.Platform) =>
+  Object.defineProperty(process, 'platform', { value: platform, configurable: true })
 
 const waitOpened = (count: number) =>
   new Promise<void>((resolve, reject) => {
@@ -41,7 +47,7 @@ mock.module('electron', () => ({
   app: { isPackaged: false, getPath: () => userData },
   safeStorage: {
     isEncryptionAvailable: () => encryption,
-    getSelectedStorageBackend: () => (encryption ? 'gnome_libsecret' : 'unknown'),
+    getSelectedStorageBackend: () => backend ?? (encryption ? 'gnome_libsecret' : 'unknown'),
     encryptString: (value: string) => {
       onEncrypt?.()
       return Buffer.from(`sealed:${value}`)
@@ -91,6 +97,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 }) as typeof fetch
 
 const account = await import('../../src/main/account')
+const { NO_KEYRING } = await import('../../src/main/secure-storage')
 
 /** The browser comes back to Gui's loopback port with a code. */
 const comeBack = () => realFetch(`http://127.0.0.1:${port}/callback?code=one-time`)
@@ -110,6 +117,8 @@ beforeEach(async () => {
   beforeReplace = null
   port = 0
   encryption = true
+  backend = null
+  onPlatform(realPlatform)
   lasts = 60_000
   answers = {
     '/auth/start': () => ({
@@ -118,6 +127,7 @@ beforeEach(async () => {
     }),
     '/auth/token': () => ({ status: 200, body: { session: 'session-token' } }),
     '/auth/cancel': () => ({ status: 200, body: {} }),
+    '/logout': () => ({ status: 200, body: {} }),
     '/account': () => ({ status: 200, body: { account: { id: 'a', email: 'a@b.c' } } }),
   }
 })
@@ -170,7 +180,8 @@ test('the code exchange failing sends failed once', async () => {
   expect(account.accountState().signedIn).toBe(false)
 })
 
-test('no keyring sends no_keyring, before the browser opens', async () => {
+test('no Keychain on a Mac sends no_keyring, before the browser opens', async () => {
+  onPlatform('darwin')
   encryption = false
   await expect(account.signIn()).rejects.toThrow()
   expect(opened).toEqual([])
@@ -241,4 +252,58 @@ test('a duplicate callback arriving while saving the session does not drop the v
   expect(results()).toEqual(['done'])
   expect(account.accountState().signedIn).toBe(true)
   expect(await account.savedSession()).toBe('session-token')
+})
+
+test('on Linux with no keyring, signing in keeps the session in memory only, never on disk', async () => {
+  onPlatform('linux')
+  // The fixed-key store: Electron would "encrypt" with a key anyone has, so it isn't used.
+  backend = 'basic_text'
+  let encrypted = 0
+  onEncrypt = () => encrypted++
+  expect(account.accountState().note).toBeNull()
+  const signing = account.signIn()
+  await waitOpened(1)
+  // Said once Gui knows, while the browser is open: Gui asks the keyring only when signing in.
+  expect(account.accountState().note).toBe(NO_KEYRING)
+  expect((await comeBack()).status).toBe(200)
+  await signing
+  expect(results()).toEqual(['done'])
+  expect(account.accountState().signedIn).toBe(true)
+  expect(await account.savedSession()).toBe('session-token')
+  expect(await account.getAccount()).toMatchObject({ id: 'a' })
+  // Nothing written, encrypted or not: the next launch asks again.
+  expect(encrypted).toBe(0)
+  expect(readdirSync(userData)).toEqual([])
+
+  // Connecting GitHub uses the session in memory.
+  answers['/auth/token'] = () => ({ status: 200, body: { session: null } })
+  const linking = account.connectGitHub()
+  await waitOpened(2)
+  expect((await comeBack()).status).toBe(200)
+  await linking
+
+  await account.signOut()
+  expect(account.accountState().signedIn).toBe(false)
+  expect(await account.savedSession()).toBeNull()
+  expect(results()).toEqual(['done'])
+})
+
+test('on Linux with no keyring running, a sign-in cancelled or failed keeps nothing', async () => {
+  onPlatform('linux')
+  encryption = false
+  const cancelled = account.signIn().catch((error: Error) => error.message)
+  await waitOpened(1)
+  await account.cancelSignIn()
+  expect(await cancelled).toBe(account.CANCELLED)
+
+  answers['/auth/token'] = () => ({ status: 401, body: { error: 'Sign-in did not finish.' } })
+  const failed = account.signIn().catch((error: Error) => error.message)
+  await waitOpened(2)
+  expect((await comeBack()).status).toBe(400)
+  expect(await failed).toBe('Sign-in did not finish.')
+
+  expect(results()).toEqual(['cancelled', 'failed'])
+  expect(account.accountState().signedIn).toBe(false)
+  expect(await account.savedSession()).toBeNull()
+  expect(readdirSync(userData)).toEqual([])
 })

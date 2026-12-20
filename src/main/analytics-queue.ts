@@ -113,7 +113,8 @@ export type UpdateFailure = (typeof UPDATE_FAILURES)[number]
  * How a Gui sign-in the user started ended (account.ts `begin`): signed in; cancelled in Gui;
  * no answer from the browser before the attempt ran out (the tab closed, sign-in refused on
  * the provider's page, or left open); the service or the loopback port failed, or the code
- * exchange did; or no keyring (on a Mac, no Keychain) to keep the session in.
+ * exchange did; or no Keychain (on Windows, no secure storage) to keep the session in. On
+ * Linux with no keyring Gui signs in all the same, for that run, so it ends as one of the others.
  */
 export const SIGN_IN_RESULTS = ['done', 'cancelled', 'expired', 'failed', 'no_keyring'] as const
 export type SignInResult = (typeof SIGN_IN_RESULTS)[number]
