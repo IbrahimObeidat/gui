@@ -281,6 +281,9 @@ test('docked as the sidebar, the row is above its message box and works there; t
   await expect(label(session)).toHaveText('1 of 3 · Bolder headline')
   await expect(hero(page)).toHaveAttribute('data-gui-variant', 'bold')
   await expectRowFits(session)
+  // The shots show the row at rest: no keyboard ring on ›, and no pointer over it.
+  await session.chat.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await session.chat.mouse.move(1, 1)
   await settle(session)
   await session.shot('docked')
 
