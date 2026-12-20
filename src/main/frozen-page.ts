@@ -37,6 +37,8 @@ export interface Disturbance {
 
 /** How a page that stopped answering looked when it was ended, for its crash report. */
 export interface Unanswered {
+  /** What it was asked after: it got the keyboard, a key, or a click */
+  asked: 'keyboard' | 'key' | 'click'
   /**
    * busy: it kept computing. waiting: it sat idle while the rest of Gui worked, which it may
    * have been waiting on. idle: it sat idle, and so did the rest of Gui. unknown: its CPU
@@ -98,10 +100,11 @@ export function look(
  * What a crash report says of a page ended because it stopped answering: fixed words and
  * numbers, never anything of the page's.
  */
-export function stoppedResponding({ state, ms, page, rest, heldUp, after }: Unanswered) {
+export function stoppedResponding({ asked, state, ms, page, rest, heldUp, after }: Unanswered) {
   const percent = (share: number) => `${Math.round(share * 100)}%`
+  const to = asked === 'keyboard' ? 'the keyboard' : `a ${asked}`
   return [
-    `stopped responding: ${state} ${Math.round(ms / 1000)} s`,
+    `stopped responding to ${to}: ${state} ${Math.round(ms / 1000)} s`,
     page !== null && rest !== null && `page cpu ${percent(page)}, rest cpu ${percent(rest)}`,
     heldUp > 0 && `${heldUp} held up`,
     after === 'wake' && 'after a wake',
@@ -130,7 +133,7 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
   /** Loads the page started: one that loads again meanwhile can't answer what was asked */
   let loads = 0
 
-  const ask = async () => {
+  const ask = async (by: Unanswered['asked']) => {
     // What was just asked of it may be what freezes it.
     await sleep(wait / 4)
     // Loading, it can't answer yet; with its DevTools open, it may be stopped at a breakpoint.
@@ -165,9 +168,9 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
       await Promise.race([answer, sleep(wait)])
       if (answered || gone()) return
       const took = now() - started
-      const after = watch.processes()
-      const seen = look(pid, before, after, took)
-      before = after
+      const latest = watch.processes()
+      const seen = look(pid, before, latest, took)
+      before = latest
       // A wait that ran long is main or the whole machine held up (it slept): the answer may
       // be waiting behind it, so it doesn't count, and the next two have to. Held up that
       // often, it can't be told; it's asked again when turned to.
@@ -187,15 +190,16 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
       // A moment for an answer behind the last wait: on Windows and Linux, nothing is traced.
       await Promise.all([watch.trace(pid), Promise.race([answer, sleep(wait / 8)])])
       if (answered || gone()) return
-      watch.revive({ ...seen, ms: waited, heldUp, after: shaken ? disturbed.by : null })
+      const after = shaken ? disturbed.by : null
+      watch.revive({ asked: by, ...seen, ms: waited, heldUp, after })
       return
     }
   }
 
-  const turnedTo = () => {
+  const turnedTo = (by: Unanswered['asked']) => {
     if (asking) return
     asking = true
-    ask()
+    ask(by)
       .catch((error) => console.error('[gui] couldn’t ask a page whether it answers', error))
       .finally(() => {
         asking = false
@@ -204,9 +208,9 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
   wc.on('did-start-loading', () => {
     loads++
   })
-  wc.on('focus', turnedTo)
-  wc.on('before-input-event', turnedTo)
+  wc.on('focus', () => turnedTo('keyboard'))
+  wc.on('before-input-event', () => turnedTo('key'))
   wc.on('before-mouse-event', (_event, mouse) => {
-    if (mouse.type === 'mouseDown') turnedTo()
+    if (mouse.type === 'mouseDown') turnedTo('click')
   })
 }

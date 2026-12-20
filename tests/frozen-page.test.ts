@@ -113,25 +113,30 @@ test('a page that answers is left alone, and its processes are never read', asyn
 })
 
 test.each([
-  ['the keyboard', 'focus', undefined],
-  ['a key', 'before-input-event', { type: 'keyDown' }],
-  ['a click', 'before-mouse-event', { type: 'mouseDown' }],
-])('a page that sits idle is traced and revived once it gets %s', async (_what, event, input) => {
-  const { wc, state, log, ended, stop } = page(Infinity)
-  wc.emit(event, {}, input)
-  // Turned to again meanwhile, it isn't asked twice.
-  wc.emit('focus')
-  await settled()
-  expect(log).toEqual(['trace 1', 'revive'])
-  expect(state.asked).toBe(1)
-  expect(ended).toEqual([expect.objectContaining({ state: 'idle', page: 0, rest: 0, after: null })])
-  // In its new process it answers, and it's still watched.
-  wc.emit('focus')
-  await settled()
-  stop()
-  expect(state.asked).toBe(2)
-  expect(log).toEqual(['trace 1', 'revive'])
-})
+  ['the keyboard', 'keyboard', 'focus', undefined],
+  ['a key', 'key', 'before-input-event', { type: 'keyDown' }],
+  ['a click', 'click', 'before-mouse-event', { type: 'mouseDown' }],
+] as const)(
+  'a page that sits idle is traced and revived once it gets %s',
+  async (_what, asked, event, input) => {
+    const { wc, state, log, ended, stop } = page(Infinity)
+    wc.emit(event, {}, input)
+    // Turned to again meanwhile, it isn't asked twice.
+    wc.emit('focus')
+    await settled()
+    expect(log).toEqual(['trace 1', 'revive'])
+    expect(state.asked).toBe(1)
+    expect(ended).toEqual([
+      expect.objectContaining({ asked, state: 'idle', page: 0, rest: 0, after: null }),
+    ])
+    // In its new process it answers, and it's still watched.
+    wc.emit('focus')
+    await settled()
+    stop()
+    expect(state.asked).toBe(2)
+    expect(log).toEqual(['trace 1', 'revive'])
+  },
+)
 
 test('the pointer moving over a page asks nothing', async () => {
   const { wc, state, stop } = page(Infinity)
@@ -313,6 +318,7 @@ test('what a page did is read from its own process and the rest of Gui, never ot
 
 test('a crash report says how a page that stopped answering looked, in fixed words', () => {
   const unanswered: Unanswered = {
+    asked: 'keyboard',
     state: 'idle',
     ms: 4210,
     page: 0.004,
@@ -321,13 +327,27 @@ test('a crash report says how a page that stopped answering looked, in fixed wor
     after: null,
   }
   expect(stoppedResponding(unanswered)).toBe(
-    'stopped responding: idle 4 s, page cpu 0%, rest cpu 3%',
+    'stopped responding to the keyboard: idle 4 s, page cpu 0%, rest cpu 3%',
   )
   expect(
-    stoppedResponding({ ...unanswered, state: 'busy', ms: 30_000, page: 0.97, heldUp: 2 }),
-  ).toBe('stopped responding: busy 30 s, page cpu 97%, rest cpu 3%, 2 held up')
+    stoppedResponding({
+      ...unanswered,
+      asked: 'click',
+      state: 'busy',
+      ms: 30_000,
+      page: 0.97,
+      heldUp: 2,
+    }),
+  ).toBe('stopped responding to a click: busy 30 s, page cpu 97%, rest cpu 3%, 2 held up')
   expect(
-    stoppedResponding({ ...unanswered, state: 'unknown', page: null, rest: null, after: 'wake' }),
-  ).toBe('stopped responding: unknown 4 s, after a wake')
+    stoppedResponding({
+      ...unanswered,
+      asked: 'key',
+      state: 'unknown',
+      page: null,
+      rest: null,
+      after: 'wake',
+    }),
+  ).toBe('stopped responding to a key: unknown 4 s, after a wake')
   expect(stoppedResponding({ ...unanswered, after: 'gpu' })).toEndWith(', after a GPU restart')
 })

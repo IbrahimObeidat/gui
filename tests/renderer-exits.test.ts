@@ -35,6 +35,7 @@ test('a page ended for not answering is reported with how it looked, and comes b
   const { reports, recovered, gone } = setup()
   // What keepAlive passes on for a renderer the watchdog ended (renderer.ts).
   const reason = stoppedResponding({
+    asked: 'key',
     state: 'busy',
     ms: 30_000,
     page: 0.98,
@@ -44,7 +45,7 @@ test('a page ended for not answering is reported with how it looked, and comes b
   })
   gone('chat.html', { reason, exitCode: 2 })
   expect(reports).toEqual([
-    'chat.html renderer gone (stopped responding: busy 30 s, page cpu 98%, rest cpu 4%, exit code 2)',
+    'chat.html renderer gone (stopped responding to a key: busy 30 s, page cpu 98%, rest cpu 4%, exit code 2)',
   ])
   expect(recovered).toEqual(['chat.html'])
 })
