@@ -266,6 +266,109 @@ const CONTAINER = `function (x, y, width, height) {
 const ORIGINATING_ELEMENT = 'function () { return this.element ?? this.parentElement ?? null }'
 
 /**
+ * Page JavaScript for PAINT_FACTS and DRAWN_INSIDE: `factsOf(el, x, y, names)`, what the
+ * element paints at (x, y) in the viewport, for `paintsNothing`: the computed styles `names`
+ * (PAINT_STYLES), whether it or an element around it is hidden or at opacity: 0, what it is,
+ * and whether the point is over its own text. Text in a frame inside the page counts as under
+ * the pointer, as its rects aren't the page's.
+ */
+const FACTS_OF = `function factsOf(el, x, y, names) {
+  const computed = getComputedStyle(el)
+  const style = {}
+  for (const name of names) style[name] = computed.getPropertyValue(name)
+  let overText = false
+  let seen = 0
+  for (const child of el.childNodes) {
+    if (overText) break
+    if (++seen > 500) { overText = true; break }
+    if (child.nodeType !== Node.TEXT_NODE || !child.data.trim()) continue
+    if (window !== window.top) { overText = true; break }
+    const range = document.createRange()
+    range.selectNodeContents(child)
+    for (const rect of range.getClientRects()) {
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) overText = true
+    }
+  }
+  return {
+    style,
+    invisible: !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+    tag: el.localName,
+    svg: el instanceof SVGElement,
+    overText,
+  }
+}`
+
+/**
+ * What the element paints where the pointer is (FACTS_OF). Untrusted: whichever way it
+ * answers, the pick is an element the protocol finds under the pointer.
+ */
+const PAINT_FACTS = `function (x, y, names) {
+  ${FACTS_OF}
+  return this instanceof Element ? factsOf(this, x, y, names) : null
+}`
+
+/** The most children UNDER looks at, and so the most elements it finds. */
+const UNDER_MAX = 500
+
+/**
+ * Page JavaScript for DRAWN_INSIDE and UNDER_AT: `under(from, x, y)`, the elements inside
+ * `from` with pointer-events: none whose box holds (x, y) in the viewport, topmost first. It
+ * goes down only through such elements. The order is a rough paint order: an element's
+ * children are drawn over it and later siblings over earlier ones, though z-index and
+ * positioning can change that. display: contents has no box, so its children stand in for
+ * it; an SVG's shapes are its own, so it isn't gone into. It looks at UNDER_MAX children at
+ * most, keeping the elements it was inside when it stopped; none in a frame inside the page,
+ * whose rects aren't the page's.
+ */
+const UNDER = `function under(from, x, y) {
+  const found = []
+  if (window !== window.top) return found
+  let seen = 0
+  const holds = (rects) => {
+    for (const r of rects) {
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true
+    }
+    return false
+  }
+  const visit = (el) => {
+    for (let kid = el.lastElementChild; kid; kid = kid.previousElementSibling) {
+      if (++seen > ${UNDER_MAX}) return false
+      const rects = kid.getClientRects()
+      if (rects.length === 0) {
+        if (getComputedStyle(kid).display === 'contents' && !visit(kid)) return false
+        continue
+      }
+      if (!holds(rects) || getComputedStyle(kid).pointerEvents !== 'none') continue
+      const whole = kid instanceof SVGElement || visit(kid)
+      found.push(kid)
+      if (!whole) return false
+    }
+    return true
+  }
+  if (!(from instanceof SVGElement)) visit(from)
+  return found
+}`
+
+/**
+ * FACTS_OF for each element `under` the pointer inside this one, topmost first, for
+ * `topmostDrawn`. Untrusted, like UNDER_AT.
+ */
+const DRAWN_INSIDE = `function (x, y, names) {
+  ${FACTS_OF}
+  ${UNDER}
+  return this instanceof Element ? under(this, x, y).map((el) => factsOf(el, x, y, names)) : []
+}`
+
+/**
+ * The element `under` the pointer at `index` inside this one, as DRAWN_INSIDE found it; null
+ * when there's none. Untrusted: main checks over the protocol that its box holds the point.
+ */
+const UNDER_AT = `function (x, y, index) {
+  ${UNDER}
+  return this instanceof Element ? (under(this, x, y)[index] ?? null) : null
+}`
+
+/**
  * The words a person can see in the element, each text's run of them, for Voice mode's
  * hints: never a form field's value (nor anything in a password field, which is one), nor
  * what's hidden. Untrusted: main keeps short runs of plain text (shared/voice.ts `hintWords`).
@@ -364,6 +467,115 @@ export function transitionTime(durations = '', delays = '') {
 
 /** Splits a computed list on its commas, not those inside a function (cubic-bezier(…)). */
 const listItems = (value = '') => value.split(/,(?![^(]*\))/).map((item) => item.trim())
+
+const SIDES = ['top', 'right', 'bottom', 'left']
+/** The computed styles that say whether an element paints anything (`paintsNothing`). */
+const PAINT_STYLES = [
+  'pointer-events',
+  'background-color',
+  'background-image',
+  ...SIDES.flatMap((side) => ['style', 'width', 'color'].map((part) => `border-${side}-${part}`)),
+  'outline-style',
+  'outline-width',
+  'outline-color',
+  'box-shadow',
+  'backdrop-filter',
+]
+/** Elements that draw their own content over all of their box: an image, a field, a canvas. */
+const REPLACED = new Set([
+  'img',
+  'video',
+  'audio',
+  'canvas',
+  'iframe',
+  'embed',
+  'object',
+  'input',
+  'textarea',
+  'select',
+  'progress',
+  'meter',
+])
+
+/**
+ * Whether an element a hit test found with `pointer-events: none` paints nothing where the
+ * pointer is (`facts` from PAINT_FACTS): an empty layer, such as a toast library's
+ * full-viewport container, or one nobody can see, hidden or at opacity: 0. A pick passes
+ * through such a layer (`topmostDrawn`). Anything it draws there keeps the pick on it, as on
+ * a disabled button: its own text, an image, icon or field, a background, border, outline,
+ * shadow or backdrop filter. Page data: anything unexpected counts as drawn.
+ */
+export function paintsNothing(facts: unknown): boolean {
+  const checked = checkedFacts(facts)
+  return checked !== null && checked.value('pointer-events') === 'none' && !draws(checked)
+}
+
+/**
+ * Which of the elements DRAWN_INSIDE found under the pointer, inside what a click there
+ * reaches, is picked when a pick passes through an empty layer (`found`, their facts, topmost
+ * first): the first with `pointer-events: none` that draws there by `paintsNothing`'s test,
+ * as a disabled button or the icon in a button would be with no layer over it. -1 for none,
+ * which picks what the click reaches. Page data: an entry that isn't facts draws nothing.
+ */
+export function topmostDrawn(found: unknown): number {
+  if (!Array.isArray(found) || found.length > UNDER_MAX) return -1
+  return found.findIndex((facts) => {
+    const checked = checkedFacts(facts)
+    return checked !== null && checked.value('pointer-events') === 'none' && draws(checked)
+  })
+}
+
+type PaintFacts = NonNullable<ReturnType<typeof checkedFacts>>
+
+/** FACTS_OF's answer, checked; null when it isn't one. */
+function checkedFacts(facts: unknown) {
+  if (!facts || typeof facts !== 'object') return null
+  const { style, invisible, tag, svg, overText } = facts as Record<string, unknown>
+  if (!style || typeof style !== 'object') return null
+  const styles = style as Record<string, unknown>
+  if (!PAINT_STYLES.every((name) => typeof styles[name] === 'string')) return null
+  if (typeof invisible !== 'boolean' || typeof svg !== 'boolean' || typeof overText !== 'boolean')
+    return null
+  if (typeof tag !== 'string') return null
+  const value = (name: string) => (styles[name] as string).trim().toLowerCase()
+  return { value, invisible, tag, svg, overText }
+}
+
+/** Whether the element draws anything where the pointer is (`paintsNothing`). */
+function draws({ value, invisible, tag, svg, overText }: PaintFacts) {
+  if (invisible) return false
+  if (svg || overText || REPLACED.has(tag)) return true
+  if (!clear(value('background-color')) || value('background-image') !== 'none') return true
+  const drawn = (prefix: string) =>
+    !['none', 'hidden'].includes(value(`${prefix}-style`)) &&
+    Number.parseFloat(value(`${prefix}-width`)) > 0 &&
+    !clear(value(`${prefix}-color`))
+  if (SIDES.some((side) => drawn(`border-${side}`)) || drawn('outline')) return true
+  const shadow = value('box-shadow')
+  if (shadow !== 'none' && listItems(shadow).some(shadowShows)) return true
+  return value('backdrop-filter') !== 'none'
+}
+
+/** Whether a computed color is fully transparent: `rgba(0, 0, 0, 0)`, `oklch(… / 0)`. */
+function clear(color: string) {
+  if (color === 'transparent') return true
+  const args = /^[a-z-]+\((.*)\)$/.exec(color)?.[1]
+  if (args === undefined) return false
+  // The alpha follows a slash, or is the fourth of rgba(r, g, b, a)'s commas.
+  const slash = args.lastIndexOf('/')
+  const commas = args.split(',')
+  const alpha = slash >= 0 ? args.slice(slash + 1) : commas.length === 4 ? commas[3] : null
+  return alpha !== null && Number.parseFloat(alpha) === 0
+}
+
+/** Whether one shadow of a computed `box-shadow` ("rgba(0, 0, 0, 0.1) 0px 1px 3px 0px") shows. */
+function shadowShows(shadow: string) {
+  const color = /[a-z-]+\([^)]*\)|transparent/.exec(shadow)?.[0] ?? ''
+  if (clear(color)) return false
+  // With no offset, blur or spread there's none of it to see, inset or not.
+  const lengths = shadow.replace(color, ' ').match(/-?\d*\.?\d+/g) ?? []
+  return lengths.length === 0 || lengths.some((length) => Number(length) !== 0)
+}
 
 /**
  * The shorthands STYLE_KEYS reads that the protocol only gives as longhands: `outline` (when
@@ -667,8 +879,12 @@ export class Inspector extends EventEmitter<InspectorEvents> {
   }
 
   /**
-   * backendNodeId of the element at `point` (CSS pixels in the viewport), as a click there
-   * would reach it; null over nothing. Holds no node ids, so it runs unlocked.
+   * backendNodeId of the element at `point` (CSS pixels in the viewport); null over nothing.
+   * It's what's drawn on top there, even with pointer-events: none (a disabled button, the
+   * icon in a button), unless that paints nothing there (`paintsNothing`: a toast library's
+   * empty full-viewport layer, a menu faded out). Then it's what's drawn on top under that
+   * layer: what a click there reaches, or a disabled button or icon inside it
+   * (`drawnInside`). Holds no node ids, so it runs unlocked.
    */
   async nodeAt(point: Point): Promise<number | null> {
     await this.ready()
@@ -682,19 +898,70 @@ export class Inspector extends EventEmitter<InspectorEvents> {
         viewportPointFrom(point),
         pagePoint(scroll.pageX, scroll.pageY),
       )
-      const { backendNodeId } = await this.cmd<{ backendNodeId?: number }>(
-        'DOM.getNodeForLocation',
-        {
+      const hit = (ignorePointerEventsNone: boolean) =>
+        this.cmd<{ backendNodeId?: number }>('DOM.getNodeForLocation', {
           x: Math.round(onPage.x),
           y: Math.round(onPage.y),
           includeUserAgentShadowDOM: false,
-          ignorePointerEventsNone: true,
-        },
-      )
-      return backendNodeId === undefined ? null : await this.originatingElement(backendNodeId)
+          ignorePointerEventsNone,
+        }).then(
+          ({ backendNodeId }) => backendNodeId ?? null,
+          () => null,
+        )
+      // Sent together, the two take one round trip. They differ only when what's on top has
+      // pointer-events: none (or is inert), and only then is the page asked what it paints.
+      const [shown, clicked] = await Promise.all([hit(true), hit(false)])
+      if (shown === null) return null
+      if (clicked === null || clicked === shown) return await this.originatingElement(shown)
+      const [kept, empty] = await Promise.all([
+        this.originatingElement(shown),
+        this.paintsNothingAt(shown, point),
+      ])
+      // Generated content (`::after`) is still picked as its element, whatever it paints.
+      if (kept !== shown || !empty) return kept
+      const [reached, drawn] = await Promise.all([
+        this.originatingElement(clicked),
+        this.drawnInside(clicked, point),
+      ])
+      return drawn ?? reached
     } catch {
       return null
     }
+  }
+
+  /**
+   * The element with pointer-events: none inside `backendNodeId`, what a click at `point`
+   * reaches, that's drawn on top there (`topmostDrawn`): a disabled button, the icon in a
+   * button. Null when there's none. The page finds the elements and says what each paints,
+   * so the protocol checks that the box of the one picked holds the point: a page can at most
+   * pick another element under the pointer.
+   */
+  private async drawnInside(backendNodeId: number, point: Point): Promise<number | null> {
+    const { x, y } = point
+    const found = await this.callOn(backendNodeId, DRAWN_INSIDE, [x, y, PAINT_STYLES]).catch(
+      () => null,
+    )
+    const index = topmostDrawn(found)
+    if (index < 0) return null
+    const node = await this.nodeFrom(backendNodeId, UNDER_AT, [x, y, index])
+    const box = node === null ? null : await this.box(node)
+    if (!box) return null
+    return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height
+      ? node
+      : null
+  }
+
+  /**
+   * Whether the element paints nothing at `point`, CSS pixels in the viewport
+   * (`paintsNothing`); false when the page won't say, which keeps the pick on it.
+   */
+  private async paintsNothingAt(backendNodeId: number, point: Point): Promise<boolean> {
+    const facts = await this.callOn(backendNodeId, PAINT_FACTS, [
+      point.x,
+      point.y,
+      PAINT_STYLES,
+    ]).catch(() => null)
+    return paintsNothing(facts)
   }
 
   /** The element's border box in the viewport; null when it has none (or is gone). */
@@ -984,8 +1251,15 @@ export class Inspector extends EventEmitter<InspectorEvents> {
     }
   }
 
-  /** Calls page JavaScript on the element, by value; bounded like REACT_INFO, untrusted. */
-  private async callOn(backendNodeId: number, functionDeclaration: string): Promise<unknown> {
+  /**
+   * Calls page JavaScript on the element with `args`, by value; bounded like REACT_INFO,
+   * untrusted.
+   */
+  private async callOn(
+    backendNodeId: number,
+    functionDeclaration: string,
+    args: unknown[] = [],
+  ): Promise<unknown> {
     const { object } = await this.cmd<{ object: { objectId: string } }>('DOM.resolveNode', {
       backendNodeId,
     })
@@ -996,6 +1270,7 @@ export class Inspector extends EventEmitter<InspectorEvents> {
       }>('Runtime.callFunctionOn', {
         objectId: object.objectId,
         functionDeclaration,
+        arguments: args.map((value) => ({ value })),
         returnByValue: true,
       })
       return exceptionDetails ? null : result.value
