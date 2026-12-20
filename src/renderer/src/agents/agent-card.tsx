@@ -118,7 +118,8 @@ function AgentNextStepContent({ name, health, onSetUp }: AgentNextStepProps) {
         return (
           <Step text={health.message ?? `${name} isn’t installed yet.`} error={error}>
             <Button variant="primary" onClick={install}>
-              Install {name}
+              {/* They have their own: this installs a copy for Gui, and leaves theirs alone */}
+              {health.install === 'update' ? `Install ${name} for Gui` : `Install ${name}`}
             </Button>
             {/* Their own CLI is too old: after they update it, this reads its version again */}
             {health.install === 'update' && checkAgain}
