@@ -540,6 +540,7 @@ async function tooltipState({ BrowserWindow, WebContentsView }: ElectronModule) 
     (child): child is InstanceType<typeof WebContentsView> =>
       child instanceof WebContentsView &&
       child.webContents.getURL().startsWith('data:text/html') &&
+      child.webContents.getURL().includes('data-gui-tooltip') &&
       child.getVisible(),
   )
   if (!view) return null

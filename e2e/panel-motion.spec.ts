@@ -465,7 +465,8 @@ function contentBounds({ BrowserWindow }: ElectronModule) {
 
 /**
  * Runs in main: the dock target (a view of Gui's own) if it's showing, where, whether it's
- * just under the chat, and whether its page has faded it in.
+ * just under the chat, and whether its page has faded it in. It's one of Gui's two `data:`
+ * pages; the other, the tooltip's, is marked data-gui-tooltip.
  */
 async function dockTargetShown({ BrowserWindow, WebContentsView }: ElectronModule) {
   const win = BrowserWindow.getAllWindows()[0]
@@ -473,7 +474,9 @@ async function dockTargetShown({ BrowserWindow, WebContentsView }: ElectronModul
   const views = win.contentView.children
   const target = views.find(
     (view): view is InstanceType<typeof WebContentsView> =>
-      view instanceof WebContentsView && view.webContents.getURL().startsWith('data:text/html'),
+      view instanceof WebContentsView &&
+      view.webContents.getURL().startsWith('data:text/html') &&
+      !view.webContents.getURL().includes('data-gui-tooltip'),
   )
   if (!target?.getVisible() || !views.includes(target)) return null
   const chat = views.findIndex(

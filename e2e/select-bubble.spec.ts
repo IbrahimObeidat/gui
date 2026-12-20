@@ -513,7 +513,10 @@ interface DockWatchStore {
   guiDockTargetTimer?: NodeJS.Timeout
 }
 
-/** Runs in main: starts watching whether the dock target view ever becomes visible. */
+/**
+ * Runs in main: starts watching whether the dock target view ever becomes visible. It's one of
+ * Gui's two `data:` pages; the other, the tooltip's, is marked data-gui-tooltip.
+ */
 function startDockWatch({ BrowserWindow, WebContentsView }: ElectronModule) {
   const store = globalThis as unknown as DockWatchStore
   store.guiDockTargetSeen = false
@@ -524,6 +527,7 @@ function startDockWatch({ BrowserWindow, WebContentsView }: ElectronModule) {
       (view): view is InstanceType<typeof WebContentsView> =>
         view instanceof WebContentsView &&
         view.webContents.getURL().startsWith('data:text/html') &&
+        !view.webContents.getURL().includes('data-gui-tooltip') &&
         view.getVisible(),
     )
     if (visible) store.guiDockTargetSeen = true
