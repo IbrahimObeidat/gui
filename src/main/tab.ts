@@ -1408,9 +1408,14 @@ export class ProjectTab implements ChatPanelOwner {
         if (this.resources.board === board) this.syncBoard()
       })
       board.on('frameChanged', (frame) => {
-        // A page has no hot reload: the one in sight loads again as it's rewritten.
-        if (this.resources.board === board && board.openId === frame && this.state.preview.url)
-          this.preview.webContents.reload()
+        // A page has no hot reload: the one in sight loads again as it's rewritten. Not one still
+        // on its way in (`frameLoading`): Chromium reloads what's committed, the page before it
+        // (about:blank, or the frame it replaces), and drops its load. The board hears of a write
+        // 250 ms after it settles, so on a slow machine a frame the agent opens just after making
+        // it can still be on its way in then.
+        if (this.resources.board !== board || board.openId !== frame || !this.state.preview.url)
+          return
+        if (this.frameLoading !== board.frameUrl(frame)) this.preview.webContents.reload()
       })
       if (!(await this.attachChat(root, file, saved, resources, current, board, holdChat))) return
       this.patch({
