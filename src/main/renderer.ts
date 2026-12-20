@@ -3,7 +3,7 @@ import { app, powerMonitor, type WebContents } from 'electron'
 import { IS_MAC } from '../shared/platform'
 import { appEnding, sendCrashReport } from './crash-reports'
 import { openExternal } from './desktop-open'
-import { type Disturbance, watchForFreeze } from './frozen-page'
+import { type Disturbance, stoppedResponding, watchForFreeze } from './frozen-page'
 import { execFile } from './process'
 import { RendererExits } from './renderer-exits'
 
@@ -73,7 +73,7 @@ const exits = new RendererExits(
 function keepAlive(wc: WebContents) {
   watchMachine()
   let reloads: number[] = []
-  /** Its process is ended because the page froze, which is what's reported. */
+  /** Its process is ended because the page froze: how it looked, which is what's reported. */
   let froze: string | null = null
   const mayReload = () => {
     const now = Date.now()
@@ -95,9 +95,9 @@ function keepAlive(wc: WebContents) {
   })
   watchForFreeze(wc, {
     trace: traceProcess,
-    revive: () => {
+    revive: (unanswered) => {
       if (!mayReload()) return
-      froze = 'stopped responding'
+      froze = stoppedResponding(unanswered)
       wc.forcefullyCrashRenderer()
     },
     processes: appProcesses,

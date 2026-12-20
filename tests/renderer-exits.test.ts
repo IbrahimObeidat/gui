@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { stoppedResponding } from '../src/main/frozen-page'
 import { RendererExits } from '../src/main/renderer-exits'
 
 const WAIT = 20
@@ -28,6 +29,24 @@ test('a crash or running out of memory is reported at once and the page comes ba
     'chat.html renderer gone (oom, exit code 0)',
   ])
   expect(recovered).toEqual(['index.html', 'chat.html'])
+})
+
+test('a page ended for not answering is reported with how it looked, and comes back', () => {
+  const { reports, recovered, gone } = setup()
+  // What keepAlive passes on for a renderer the watchdog ended (renderer.ts).
+  const reason = stoppedResponding({
+    state: 'busy',
+    ms: 30_000,
+    page: 0.98,
+    rest: 0.04,
+    heldUp: 0,
+    after: null,
+  })
+  gone('chat.html', { reason, exitCode: 2 })
+  expect(reports).toEqual([
+    'chat.html renderer gone (stopped responding: busy 30 s, page cpu 98%, rest cpu 4%, exit code 2)',
+  ])
+  expect(recovered).toEqual(['chat.html'])
 })
 
 test('one renderer killed by SIGTERM on its own is still reported', async () => {
