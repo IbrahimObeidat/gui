@@ -530,7 +530,7 @@ export interface GuiApi {
    * it. With no project open (the start screen), it's the default.
    */
   setAgent(agentId: AgentId): void
-  /** Checks one agent, or every enabled one when no id is given */
+  /** Checks one agent, or every enabled one when no id is given; either looks for its CLI again */
   checkAgents(agentId?: AgentId): void
   /** Runs the agent's sign-in flow (opens the browser) and re-checks it */
   signIn(agentId: AgentId): Promise<void>

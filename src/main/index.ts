@@ -1441,7 +1441,7 @@ function registerIpc() {
   onAppUi(Send.installDeveloperTools, () => developerTools.install())
   onAppUi(Send.restartToUpdate, () => restartToUpdate())
   onAppUi(Send.checkAgents, (agentId) =>
-    isAgentId(agentId) ? void agentHealth.check(agentId) : void agentHealth.checkAll(),
+    isAgentId(agentId) ? void agentHealth.checkAgain(agentId) : void agentHealth.checkAll(),
   )
   onAppUi(Send.setAgentEnabled, (agentId, enabled) => {
     if (isAgentId(agentId) && typeof enabled === 'boolean') setAgentEnabled(agentId, enabled)

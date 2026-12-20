@@ -48,6 +48,8 @@ const CLAUDE_LOGIN = {
 const signIns: string[][] = []
 /** Usage events sent */
 const tracked: { event: string; props: unknown }[] = []
+/** Agents whose CLI Gui downloaded */
+const installs: AgentId[] = []
 /** The user's own Codex is below Gui's floor, until they update it */
 let codexTooOld = false
 /** What `agentBinary` found, until `forgetBinaries` (as in agent-binaries.ts) */
@@ -143,7 +145,9 @@ mock.module('../../src/main/agent-binaries', () => ({
     return binaries.get(id)
   },
   forgetBinaries: (id?: AgentId) => (id ? binaries.delete(id) : binaries.clear()),
-  installAgentBinary: async () => undefined,
+  installAgentBinary: async (id: AgentId) => {
+    installs.push(id)
+  },
   missingMessage: () => '',
   pinnedAgent: (id: AgentId) => (id === 'claude' || id === 'codex' ? id : null),
   requireAgentBinary: async () => ({ path: '', version: '1', source: 'own' }),
@@ -182,6 +186,7 @@ beforeEach(() => {
   saysSignedOut.clear()
   signIns.length = 0
   tracked.length = 0
+  installs.length = 0
   lists.clear()
   checks.most = 0
   scanning = Promise.resolve()
@@ -507,4 +512,32 @@ test('setting it up from there runs its sign-in, then it’s ready and counted a
   expect(signIns).toEqual([['auth', 'login', '--claudeai']])
   expect(statusOf('claude')).toBe('ready')
   expect(tracked).toContainEqual({ event: 'agent_connected', props: { agent: 'claude' } })
+})
+
+// Check again on a Claude Code or Codex the user had to update used to set the agent up in the
+// chat and on the start screen, which downloaded Gui's copy over the one they had just updated.
+
+test('Check again on a too-old Codex the user just updated uses theirs, and downloads nothing', async () => {
+  setPrefs({ disabledAgents: [] })
+  codexTooOld = true
+  store = new AgentHealthStore()
+  await store.checkOnLaunch('claude')
+  expect(store.list().find((agent) => agent.id === 'codex')?.install).toBe('update')
+
+  // They ran `codex update`. A plain check still has the old version it found.
+  codexTooOld = false
+  await store.check('codex')
+  expect(statusOf('codex')).toBe('not-installed')
+  await store.checkAgain('codex')
+  expect(statusOf('codex')).toBe('ready')
+  expect(installs).toEqual([])
+})
+
+test('setting it up is what downloads Gui’s copy', async () => {
+  setPrefs({ disabledAgents: [] })
+  codexTooOld = true
+  store = new AgentHealthStore()
+  await store.checkOnLaunch('claude')
+  await store.connect('codex')
+  expect(installs).toEqual(['codex'])
 })

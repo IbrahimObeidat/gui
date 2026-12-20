@@ -279,6 +279,20 @@ export class AgentHealthStore extends EventEmitter<{ change: [health: AgentHealt
   }
 
   /**
+   * The user's Check again for one agent: looks for its CLI again first, as `checkAll` does, so
+   * a Claude Code or Codex they just updated (or an agent they just installed) is found. It never
+   * downloads anything.
+   */
+  async checkAgain(id: AgentId) {
+    if (this.disposed) return
+    const pinned = pinnedAgent(id)
+    if (pinned) forgetBinaries(pinned)
+    await this.rescan()
+    const agent = this.health.get(id)
+    if (agent?.enabled && this.checkable(agent)) await this.check(id)
+  }
+
+  /**
    * Claude Code and Codex: downloads the CLI into Gui's data folder, then checks it
    * (usually: sign in next). Other agents: opens their official install page.
    */

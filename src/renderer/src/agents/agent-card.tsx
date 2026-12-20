@@ -96,8 +96,10 @@ function AgentNextStepContent({ name, health, onSetUp }: AgentNextStepProps) {
   // Claude Code and Codex: Gui downloads the CLI. Other agents: opens their install page.
   const install = setUp ?? (() => void perform(() => gui.installAgent(health.id)))
   const check = setUp ?? (() => gui.checkAgents())
+  // Looks for the CLI again and checks it, never downloads: setting up would install Gui's copy
+  // over a Claude Code the user just updated.
   const checkAgain = (
-    <Button variant="ghost" onClick={check}>
+    <Button variant="ghost" onClick={() => gui.checkAgents(health.id)}>
       Check again
     </Button>
   )
