@@ -164,16 +164,16 @@ const shortcuts = [
   <h2 id="variations">Variations</h2>
   <p>
     In a project, select an element and ask for options, for example “show me 10 ways to make
-    this better”. The agent writes up to 15 versions into your code. A bar in a corner of the
-    page shows the one you see, for example <strong>3 of 10 · Tighter hierarchy</strong>, and
-    the page scrolls to the element. It starts in the bottom-left corner. Drag it to another
-    corner to see what it covers.
+    this better”. The agent writes up to 15 versions into your code. A row above the chat’s
+    message box shows the one you see, for example <strong>3 of 10 · Tighter hierarchy</strong>,
+    and the page scrolls to the element. Because it sits in the chat, it never covers your page.
   </p>
   <p>
-    Click ‹ and › to go through the versions. The original is one of them. <strong>Use
-    this</strong> asks the agent to keep the version that you see and remove the others. ×
-    closes the bar and changes nothing else: the page keeps the version that you see, and the
-    versions stay in your code. To remove them, undo the message that made them.
+    Click ‹ and › to go through the versions, or use ← and → once the row has the keyboard. The
+    original is one of them. <strong>Use this</strong> asks the agent to keep the version that
+    you see and remove the others. × (or Esc in the row) closes the row and changes nothing else:
+    the page keeps the version that you see, and the versions stay in your code. To remove them,
+    undo the message that made them.
   </p>
   <p>On a canvas, ask for versions of a page instead. Each version is a frame on the board.</p>
 
@@ -442,9 +442,11 @@ const shortcuts = [
 
   <h2 id="linux-keyring">Signing in on Linux</h2>
   <p>
-    Gui keeps your sign-in encrypted in your desktop’s keyring, and never keeps it without one. If
-    Gui says that signing in needs a keyring, set one up:
+    Gui keeps your sign-in encrypted in your desktop’s keyring, and never writes it to disk
+    without one. On a machine with no keyring, you can still sign in and use Gui for as long as it
+    stays open, and Gui asks again the next time it opens.
   </p>
+  <p>To stay signed in across launches, set up a keyring:</p>
   <ul>
     <li>
       On GNOME, Cinnamon, XFCE, Hyprland, Sway and most other desktops, install{' '}

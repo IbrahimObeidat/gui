@@ -65,7 +65,7 @@ To build from source on Windows 10/11 (x64), you need [Bun](https://bun.sh) 1.4+
 
 ### Linux
 
-To install the official Linux build, run `curl -fsSL https://usegui.com/install.sh | sh`. It installs the AppImage for x64 or arm64 to `~/.local/share/gui` and adds Gui to your app launcher. The AppImage (self-updating) and a `.deb` are also at [usegui.com/download/linux](https://usegui.com/download/linux). Official builds store your Gui sign-in in your desktop's keyring (`gnome-keyring` + `libsecret`, KeePassXC with Secret Service, or KWallet) and won't save it without one.
+To install the official Linux build, run `curl -fsSL https://usegui.com/install.sh | sh`. It installs the AppImage for x64 or arm64 to `~/.local/share/gui` and adds Gui to your app launcher. The AppImage (self-updating) and a `.deb` are also at [usegui.com/download/linux](https://usegui.com/download/linux). Official builds store your Gui sign-in in your desktop's keyring (`gnome-keyring` + `libsecret`, KeePassXC with Secret Service, or KWallet); without one, signing in still works for as long as Gui stays open, without writing your session to disk.
 
 To build it from source, you need Bun 1.4+, git, and a C++ toolchain (`gcc`, `g++`, `make`, `python3`) to compile `node-pty`. Run `bun install` and `bun run dev` as above. To package Gui yourself, run `bun run dist:linux`. It writes an AppImage and a `.deb` to `release/`. The `.deb` build needs `libxcrypt-compat` on Fedora. In Gui, use **Gui → 'gui' Command → Install 'gui' Command…** to add the `gui` command to `~/.local/bin`.
 

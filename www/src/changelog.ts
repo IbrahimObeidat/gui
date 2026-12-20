@@ -12,11 +12,16 @@ export interface Release {
 export const releases: Release[] = [
   {
     version: '0.1.0-alpha.43',
-    date: '2026-12-17',
+    date: '2026-12-20',
     changes: [
-      'In Design Mode, clicking something on the page now opens a comment field beside it. Type what should change and press Return, and the comment goes straight into the chat with what you picked.',
+      'In Design Mode, clicking something on the page now opens a comment field beside it. Type what should change and press Return, and the comment goes straight into the chat with what you picked; an empty field lets clicks through so you can keep picking.',
       'New Voice mode on macOS 26 or later: turn it on with the microphone button beside Design Mode, or View → Voice Mode (⌥⌘V). Click something and say what should change. Your words appear as you speak, and when you pause the comment goes into the chat. Speech is turned into text on your Mac, and no sound is kept.',
-      'Fixed a bug that left images blank on the canvas until you opened a frame. Gui refreshes existing thumbnails when you reopen a canvas.',
+      'Versions to choose from now show in a row right above the chat’s message box instead of floating over the page, so they never cover what you’re designing.',
+      'Add your own preview sizes from Custom Size… in the viewport menu or a canvas’s Frame menu, and remove them in Settings → General → Preview sizes.',
+      'Design mode now picks through empty pointer-events: none overlays while still picking disabled buttons and icons, and pick badges on the page keep the message box’s numbers even when an earlier pick has nothing to outline.',
+      'On Linux without a keyring, you can now sign in and use Gui for as long as it stays open, and missing notification services no longer show an error dialog when a turn finishes. On Windows, Gui’s notifications clear from the notification center once you look at that chat.',
+      'Dev servers and installs now find the same tools as your terminal even when a login profile reorders or resets PATH, Claude Code prompts you to sign in before your first message when signed out, and an older Claude Code or Codex earlier on PATH no longer hides a supported copy.',
+      'Fixed a bug that left images blank on the canvas until you opened a frame (and a race that could show a blank preview for a newly created frame), and stopped busy or just-woken pages from being reloaded as frozen.',
     ],
   },
   {
