@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path'
 // Gui's own Node.js lives under userData; here, nowhere it's installed.
 const userData = join(tmpdir(), 'gui-shell-env-no-user-data')
 mock.module('electron', () => ({ app: { isPackaged: false, getPath: () => userData } }))
-const { shellEnvLoader } = await import('../src/main/shell-env')
+const { loginShellPath, shellEnvLoader } = await import('../src/main/shell-env')
 
 /** What `$SHELL -ilc` prints: profile noise, the marker, then the env, NUL-separated. */
 const shellOutput = (env: Record<string, string>) =>
@@ -60,6 +60,8 @@ describe.skipIf(process.platform === 'win32')("the login shell's environment", (
     shell.calls[0].answer(shellOutput({ PATH: '/Users/me/.nvm/versions/node/v22/bin:/usr/bin' }))
     const env = await pending
     expect(env.PATH?.split(':')[0]).toBe('/Users/me/.nvm/versions/node/v22/bin')
+    // What a project's command gets back once its own login shell's profile has run.
+    expect(loginShellPath(env)).toBe(env.PATH ?? null)
     await tick()
     expect(shell.calls.map((c) => c.timeoutMs)).toEqual([8000])
   })
@@ -81,6 +83,8 @@ describe.skipIf(process.platform === 'win32')("the login shell's environment", (
     expect(fallback).not.toContain(join(home, '.volta/bin'))
     expect(fallback).toContain('/usr/local/bin')
     expect(console.warn).toHaveBeenCalledTimes(1)
+    // A guess: a command's own profile knows better, so its PATH isn't put back over it.
+    expect(loginShellPath(env)).toBeNull()
 
     // Read again in the background, with a longer limit; meanwhile a runtime is added.
     expect(shell.calls.map((c) => c.timeoutMs)).toEqual([8000, 60_000])
@@ -96,6 +100,8 @@ describe.skipIf(process.platform === 'win32')("the login shell's environment", (
     expect(real).toContain('/gui/node/bin')
     expect(real).not.toContain(join(home, '.bun/bin'))
     expect(env.NVM_DIR).toBe('/n')
+    expect(loginShellPath(env)).toBe(env.PATH ?? null)
+    expect(loginShellPath({ ...env })).toBeNull()
     expect(arrived).toBe(1)
     expect(console.log).toHaveBeenCalledTimes(1)
   })

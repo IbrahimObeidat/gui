@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import semver from 'semver'
 import { IS_WINDOWS } from '../shared/platform'
 import { findExecutable } from './executables'
-import { DEFAULT_SHELL } from './os'
+import { type CommandLaunch, loginShell } from './os'
 import { execFile } from './process'
+import { loginShellPath } from './shell-env'
 
 /** A login shell with a slow profile still answers in this long; a start would wait as long. */
 const PROBE_TIMEOUT_MS = 20_000
@@ -65,26 +66,23 @@ export function parseNodeVersion(output: string) {
 
 /**
  * The version of the `node` the project's commands would run: asked of a login shell in its
- * folder, as the dev server starts (version managers that pick by folder answer for it).
- * Null when it can't tell (no `node`, a shell that didn't answer in time).
+ * folder, with the PATH the dev server starts with (version managers that pick by folder
+ * answer for it). Null when it can't tell (no `node`, a shell that didn't answer in time).
  */
 export async function nodeVersionIn(cwd: string, env: NodeJS.ProcessEnv): Promise<string | null> {
-  let file: string
-  let args: string[]
+  let launch: CommandLaunch<string[]>
   if (IS_WINDOWS) {
     const node = await findExecutable('node', env.PATH)
     if (!node) return null
-    file = node
-    args = ['--version']
+    launch = { file: node, args: ['--version'], env: {} }
   } else {
-    file = env.SHELL || DEFAULT_SHELL
-    args = ['-lc', 'node --version']
+    launch = loginShell(env, 'node --version', { path: loginShellPath(env) })
   }
   return new Promise((resolve) => {
     execFile(
-      file,
-      args,
-      { cwd, env, timeout: PROBE_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
+      launch.file,
+      launch.args,
+      { cwd, env: { ...env, ...launch.env }, timeout: PROBE_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
       (error, stdout) => resolve(error ? null : parseNodeVersion(String(stdout))),
     )
   })

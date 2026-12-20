@@ -1,8 +1,7 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { withPathFirst } from '../src/main/dev-server'
 import {
   nodeRanges,
   nodeVersionIn,
@@ -10,7 +9,16 @@ import {
   parseNodeVersion,
   wantsGuiNode,
 } from '../src/main/node-version'
+import { shellEnvLoader } from '../src/main/shell-env'
 import { writeTemplate } from '../src/main/templates'
+import { ELECTRON_EXPORTS } from './electron-stand-in'
+
+// Gui's own Node.js lives under userData (shell-env.ts looks for it); here, nowhere.
+const userData = join(tmpdir(), 'gui-node-version-no-user-data')
+mock.module('electron', () => ({
+  ...ELECTRON_EXPORTS,
+  app: { ...ELECTRON_EXPORTS.app, getPath: () => userData },
+}))
 
 const VITE = '^20.19.0 || >=22.12.0'
 
@@ -138,21 +146,30 @@ describe('the Node.js the project would run', () => {
     },
   )
 
-  test("Gui's bin goes first after the profile, through the env, and only when chosen", () => {
-    expect(withPathFirst('npm run dev', null)).toBe('npm run dev')
-    expect(withPathFirst('npm run dev', '/x')).toBe(
-      'export PATH="$GUI_PATH_FIRST:$PATH"; npm run dev',
-    )
-  })
-
   test.skipIf(process.platform === 'win32')(
-    'withPathFirst prepends GUI_PATH_FIRST in a POSIX shell',
+    "asks with the login shell's PATH first, as the app starts, though the profile sets PATH",
     async () => {
-      const { execFileSync } = await import('../src/main/process')
-      const out = execFileSync('/bin/sh', ['-c', withPathFirst('echo "$PATH"', 'set')], {
-        env: { PATH: '/usr/bin:/bin', GUI_PATH_FIRST: "/it's here" },
+      // A real login shell (sh) whose profile, in a home of its own, sets PATH outright, and a
+      // `node` found only on the PATH Gui read from the login shell.
+      const root = await scratch({
+        'home/.profile': 'PATH=/usr/bin:/bin; export PATH\n',
+        'bin/node': '#!/bin/sh\necho v99.1.2\n',
       })
-      expect(String(out).trim()).toBe("/it's here:/usr/bin:/bin")
+      const guiPath = process.env.GUI_PATH
+      delete process.env.GUI_PATH
+      try {
+        await chmod(join(root, 'bin/node'), 0o755)
+        const home = join(root, 'home')
+        const read = async () =>
+          `__GUI_ENV__PATH=${join(root, 'bin')}:/usr/bin:/bin\0SHELL=/bin/sh\0HOME=${home}\0`
+        const env = await shellEnvLoader(read, home).get()
+        expect(await nodeVersionIn(root, env)).toBe('99.1.2')
+        // Before: the PATH the profile set, without that `node`.
+        expect(await nodeVersionIn(root, { ...env })).not.toBe('99.1.2')
+      } finally {
+        if (guiPath !== undefined) process.env.GUI_PATH = guiPath
+        await rm(root, { recursive: true, force: true })
+      }
     },
   )
 })

@@ -1,8 +1,6 @@
 import { EventEmitter } from 'node:events'
-import { delimiter } from 'node:path'
 import type { IPty } from 'node-pty'
 import type { OutputChunk } from '../shared/ipc'
-import { IS_WINDOWS } from '../shared/platform'
 import type { DevServerState, ExpoStart } from '../shared/types'
 import {
   type AddressCandidate,
@@ -20,7 +18,7 @@ import { Output } from './output'
 import { listenersOf, listenersOn, loopbackFor, portOpen, processGroups } from './ports'
 import { spawnPty } from './process'
 import { endProcessGroups } from './process-groups'
-import { getShellEnv } from './shell-env'
+import { getShellEnv, loginShellPath } from './shell-env'
 import { validateStartCommandUrl } from './start-commands'
 import { isRunnerLine, looksLikeError } from './startup'
 
@@ -41,16 +39,6 @@ const LOCAL_URL =
 const stripAnsi = (text: string) => text.replace(ANSI, '')
 
 let lastLogsId = 0
-
-/**
- * `command` with `GUI_PATH_FIRST` put first on its PATH once the login shell's profile has
- * run (a profile can set PATH again). The folder goes through the env rather than the text,
- * so it needs no quoting; sh, bash and zsh read this line alike, and so does fish 3, which
- * joins a quoted PATH with colons.
- */
-export function withPathFirst(command: string, dir: string | null) {
-  return dir ? `export PATH="$GUI_PATH_FIRST:$PATH"; ${command}` : command
-}
 
 function normalizeUrl(raw: string) {
   try {
@@ -137,7 +125,7 @@ export class DevServer extends EventEmitter<DevServerEvents> {
   /**
    * A `bin` folder to put first on the PATH of what runs from now on (installs and the
    * server), after the login shell's profile: Gui's Node.js for a project the user's is too
-   * old for. Null runs everything with the PATH as it is.
+   * old for. Null runs everything on the user's own PATH (`commandShell`).
    */
   setPathFirst(dir: string | null) {
     this.pathFirst = dir
@@ -393,13 +381,7 @@ export class DevServer extends EventEmitter<DevServerEvents> {
     this.task = task
     this.partial = ''
     this.write(`\r\n${ESC}[2m$ ${command}${ESC}[0m\r\n`)
-    const shell = commandShell(env, IS_WINDOWS ? command : withPathFirst(command, this.pathFirst))
-    const path =
-      IS_WINDOWS && this.pathFirst
-        ? env.PATH
-          ? `${this.pathFirst}${delimiter}${env.PATH}`
-          : this.pathFirst
-        : undefined
+    const shell = commandShell(env, command, { dir: this.pathFirst, path: loginShellPath(env) })
     const proc = spawnPty(shell.file, shell.args, {
       name: 'xterm-256color',
       cols: this.size.cols,
@@ -412,7 +394,7 @@ export class DevServer extends EventEmitter<DevServerEvents> {
         FORCE_COLOR: '1',
         TERM: 'xterm-256color',
         TURBO_UI: '0',
-        ...(path !== undefined ? { PATH: path } : { GUI_PATH_FIRST: this.pathFirst ?? undefined }),
+        ...shell.env,
         ...extra,
       },
       browser: 'none',

@@ -37,6 +37,9 @@ const USER_BIN_DIRS = [
   '.local/share/mise/shims',
 ]
 
+/** Envs whose PATH the login shell gave, rather than the fallback (`loginShellPath`). */
+const fromLoginShell = new WeakSet<NodeJS.ProcessEnv>()
+
 /** Runs the login shell and resolves with its output, or null if it failed or took too long. */
 export type ShellRead = (timeoutMs: number) => Promise<string | null>
 
@@ -56,7 +59,11 @@ export function shellEnvLoader(read: ShellRead, home = homedir()) {
   async function load() {
     if (IS_WINDOWS) return buildEnv(null, home)
     const output = await read(FIRST_READ_MS)
-    if (output !== null) return buildEnv(output, home)
+    if (output !== null) {
+      const env = buildEnv(output, home)
+      fromLoginShell.add(env)
+      return env
+    }
     console.warn(
       `[gui] the login shell didn't answer within ${FIRST_READ_MS / 1000}s; using a fallback PATH until it does`,
     )
@@ -79,6 +86,7 @@ export function shellEnvLoader(read: ShellRead, home = homedir()) {
     next.PATH = path.filter(Boolean).join(delimiter)
     for (const key of Object.keys(env)) delete env[key]
     Object.assign(env, next)
+    fromLoginShell.add(env)
     console.log("[gui] read the login shell's environment; using it from now on")
     for (const listener of listeners) {
       try {
@@ -198,6 +206,15 @@ export function getShellEnv(): Promise<NodeJS.ProcessEnv> {
  */
 export function onShellEnvArrived(listener: () => void) {
   return loader.onArrived(listener)
+}
+
+/**
+ * `env`'s PATH when the login shell gave it (`getShellEnv`), as the user's terminal has it:
+ * what `commandShell` puts back once a profile has run again. Null for the fallback's, which
+ * knows less than the profile does.
+ */
+export function loginShellPath(env: NodeJS.ProcessEnv): string | null {
+  return fromLoginShell.has(env) ? (env.PATH ?? null) : null
 }
 
 /**
