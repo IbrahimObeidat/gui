@@ -47,6 +47,7 @@ import {
   type Turn,
   type TurnItem,
   type TurnStatus,
+  type VariationsShown,
   type Version,
 } from '../shared/types'
 import { AgentAuthError, type AgentInfo, AgentSession, type PermissionResolver } from './agent'
@@ -442,6 +443,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       resumeTurnId: null,
       archived: null,
       problems: [],
+      variations: null,
       queue: [],
       queuePaused: false,
       queuePauseReason: null,
@@ -783,6 +785,12 @@ export class ChatController extends EventEmitter<ChatEvents> {
 
   setProblems(problems: Problem[]) {
     this.patchMeta({ problems })
+  }
+
+  /** The versions the agent showed, for the row above the message box (null: none up). */
+  setVariations(variations: VariationsShown | null) {
+    if (variations === null && this.meta.variations === null) return
+    this.patchMeta({ variations })
   }
 
   /**

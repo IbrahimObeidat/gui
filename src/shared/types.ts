@@ -1066,7 +1066,7 @@ export interface PickOverlayState {
    * Explicit overlay mode so the overlay never falls through to Design Mode's crosshair
    * while idle or before a guide state arrives.
    */
-  mode: 'idle' | 'pick' | 'guide' | 'variations'
+  mode: 'idle' | 'pick' | 'guide'
   /** The element under the pointer: what it is (`name`, h1), its component, size, and parent box */
   hover: {
     rect: Rect
@@ -1098,8 +1098,6 @@ export interface PickOverlayState {
   run: number
   /** The agent walking the user through the page (preview_point); never while picking */
   guide?: GuideOverlay | null
-  /** The versions of an element to flip through (preview_variations); never while picking */
-  variations?: VariationsBar | null
   /**
    * While picking: how soon a second click on the spot of the last makes it a double-click,
    * which edits the text there rather than picking (the system's own interval)
@@ -1135,21 +1133,18 @@ export interface Variant {
   name: string
 }
 
-/** The variations bar, as the overlay draws it. */
-export interface VariationsBar {
-  /** Its top-left corner, in the overlay's coordinates */
-  at: Point
-  /** The widest it may be, to fit the preview: the name shortens first */
-  room: number
-  /** What each version is called, the original first: "Original", "1 of 3 · Bold", … */
-  labels: string[]
-  /** The one showing */
-  index: number
+/**
+ * A set of versions the agent showed (docs/variations.md), as the chat's row above the message
+ * box shows it while the set is up.
+ */
+export interface VariationsShown {
+  /** The version showing: "Original", or "3 of 15 · Tighter hierarchy" */
+  label: string
   /** Why the last action didn't happen */
   error: string | null
 }
 
-/** What the user did in the variations bar. */
+/** What the user did in the chat's versions row. */
 export const VARIATION_ACTIONS = ['previous', 'next', 'use', 'close'] as const
 export type VariationAction = (typeof VARIATION_ACTIONS)[number]
 
@@ -1394,6 +1389,11 @@ export interface ChatMeta {
   archived: { id: string; agentName: string } | null
   /** Current errors in the preview and dev server */
   problems: Problem[]
+  /**
+   * The versions the agent showed in the preview to choose from (preview_variations), which
+   * the row above the message box flips through; null when no set is up
+   */
+  variations: VariationsShown | null
   /**
    * A canvas kept in a git repo, changed by the turn just ended (or asked for from the
    * canvas's menu): the line under it that commits the canvas's folder. Null otherwise.

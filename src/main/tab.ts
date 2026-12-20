@@ -978,9 +978,13 @@ export class ProjectTab implements ChatPanelOwner {
       generation: () => this.resources.generation,
       stillCurrent: (generation) => this.resources.stillCurrent(generation),
       onApp: () => !this.website && this.isAllowedPreviewUrl(this.preview.webContents.getURL()),
-      setBar: (bar) => {
-        this.placeBar()
-        this.picker.setBar(bar)
+      setShown: (shown) => {
+        const chat = this.resources.chat
+        const comingUp = shown !== null && !chat?.meta.variations
+        chat?.setVariations(shown)
+        // The row to choose with is in the chat: a set that comes up while the floating chat
+        // is tucked into its bubble brings it back (while the user picks, it waits for that).
+        if (comingUp && this.panel.untuck()) this.layout()
       },
       send: (text) => this.sendChatMessage(text, []),
     })
@@ -1268,6 +1272,7 @@ export class ProjectTab implements ChatPanelOwner {
         resumeTurnId: null,
         archived: null,
         problems: [],
+        variations: null,
         queue: [],
         queuePaused: false,
         queuePauseReason: null,
@@ -4602,39 +4607,9 @@ export class ProjectTab implements ChatPanelOwner {
     }
   }
 
-  /** The variations bar's buttons and keys. */
+  /** The chat's versions row: its buttons and keys. */
   variationsAction(action: VariationAction) {
     void this.variations.act(action)
-  }
-
-  variationsSize(width: number, height: number) {
-    this.picker.setBarSize(width, height)
-  }
-
-  grabVariations() {
-    this.picker.grabBar()
-  }
-
-  dragVariations(dx: number, dy: number) {
-    this.picker.dragBar(dx, dy)
-  }
-
-  endDragVariations(velocity: Point) {
-    this.picker.endDragBar(velocity)
-  }
-
-  /**
-   * The variations bar goes in its corner of the app's page while it's in sight (a device
-   * frame's page, beside a docked chat), beside a floating chat in that corner.
-   */
-  chatPlaced() {
-    this.placeBar()
-  }
-
-  private placeBar() {
-    const shown =
-      this.pageShown && !this.website && !this.host.sheetShown && this.placement.width > 0
-    this.picker.placeBar(shown ? this.placement : null, this.panel.floatingChat())
   }
 
   /** The user clicked the walkthrough away, or it ran its course. A held website keeps its own. */

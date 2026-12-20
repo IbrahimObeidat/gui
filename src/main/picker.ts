@@ -13,26 +13,20 @@ import {
   viewRectFromViewport,
 } from '../shared/coords'
 import { Events } from '../shared/ipc'
-import { SPRINGS, type SpringConfig } from '../shared/motion'
 import { IS_MAC } from '../shared/platform'
 import {
   type GuideOverlay,
   type NoteFieldMode,
   noteFieldMode,
-  type PanelCorner,
   type PickOverlayState,
   type Point,
   type Rect,
-  type VariationsBar,
 } from '../shared/types'
 import type { PickVoice } from '../shared/voice'
-import { PANEL_MARGIN } from './chat-presentation'
 import { glideMs } from './input-pace'
 import type { HoverLabel, Inspector } from './inspector'
-import { Flight, prefersReducedMotion } from './panel-flight'
-import { getPrefs, setPrefs } from './prefs'
+import { prefersReducedMotion } from './panel-flight'
 import { guardAppContents, loadRenderer, PRELOAD } from './renderer'
-import { barCornerFor, barRest, clampBar, type FloatingChat } from './variations-bar'
 
 /** How often what's outlined is measured again while nothing moves (animations, late layout). */
 const IDLE_REFRESH_MS = 250
@@ -41,19 +35,11 @@ const SCROLL_FOLLOW_MS = 500
 const FRAME_MS = 16
 /** Labels kept for elements hovered recently; they're page data and cheap to ask again. */
 const MAX_LABELS = 300
-/** Room around the variations bar in its own overlay, for its shadow (shadow-popover) */
-const BAR_MARGIN = { x: 24, top: 16, bottom: 32 }
 /**
  * The walkthrough's pointer gliding to each step's element: slow enough for the eye to follow.
  * A step lasts at least preview-tools.ts `readingTime` (900 ms), so it lands before the next.
  */
 const STEP_GLIDE_MS = 650
-/** The variations bar floats this far in from the page's edges, as the floating chat does. */
-const BAR_INSET = PANEL_MARGIN
-/** The least room the bar keeps beside the chat (its name shortened) before it goes over it */
-const BAR_MIN_WIDTH = 240
-const BAR_THROW_SPEED = 500
-const BAR_MAX_THROW_SPEED = 8000
 
 /**
  * How soon a second click on the spot a click picked makes it a double-click (an edit of the
@@ -68,9 +54,6 @@ function doubleClickMs() {
   const seconds = systemPreferences.getUserDefault('com.apple.mouse.doubleClickThreshold', 'double')
   return seconds > 0 ? Math.min(Math.max(seconds * 1000, 200), 800) : 400
 }
-
-/** The variations bar (docs/variations.md): what it says. */
-export type Bar = Omit<VariationsBar, 'at' | 'room'>
 
 /**
  * Something picked that the overlay outlines: an element by its node, or an area of the page
@@ -146,20 +129,8 @@ export class Picker {
    * so the user's clicks don't reach the page, and a click there says why.
    */
   private held = false
-  /**
-   * The variations bar, in a corner of the page. On its own, the overlay is only as big as
-   * the bar, so the page around it takes the pointer as usual.
-   */
-  private bar: Bar | null = null
-  private barCorner: PanelCorner = { ...getPrefs().variationsCorner }
-  private barHeld: { at: Point; room: number } | null = null
-  private barFlight: Flight | null = null
-  /** The bar's size, as the overlay last measured it */
-  private barSize = { width: 360, height: 36 }
-  /** The page's bounds in the window, for the bar; null while it's out of sight */
+  /** The page's bounds in the window, while picking or guiding */
   private area: Rect | null = null
-  /** The floating chat, in the window: the bar sits beside it when they share a corner */
-  private chat: FloatingChat | null = null
 
   constructor(
     private readonly preview: WebContents,
@@ -180,7 +151,7 @@ export class Picker {
       this.editingNote = false
       this.notePrompt = null
       this.lastSent = null
-      this.redraw()
+      if (this.shown) this.schedule()
     })
   }
 
@@ -295,7 +266,7 @@ export class Picker {
     return this.guided?.node != null
   }
 
-  /** Measured and drawn while picking or guiding (the bar on its own needs no measuring). */
+  /** Measured and drawn while picking or guiding. */
   private get shown() {
     return this.active || this.guided !== null
   }
@@ -305,7 +276,7 @@ export class Picker {
    * where the pointer already is over it, if it is.
    */
   start(bounds: Rect, pointer: Point | null) {
-    // Picking is the user's: the walkthrough steps aside, and the variations bar until it ends.
+    // Picking is the user's: the walkthrough steps aside.
     this.clearFade()
     this.guided = null
     this.active = true
@@ -353,7 +324,6 @@ export class Picker {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     this.labels.clear()
-    if (this.bar) return this.drawBar()
     this.setVisible(false)
     this.send({
       mode: 'idle',
@@ -386,7 +356,7 @@ export class Picker {
       leaving: false,
     }
     // Defer bounds and visibility until `refresh()` sends `mode: 'guide'` so the overlay
-    // never flashes idle/design-mode UI or expands a variations bar at its local (24, 16).
+    // never flashes idle/design-mode UI.
     this.area = bounds
     this.schedule()
     return true
@@ -493,7 +463,6 @@ export class Picker {
     if (this.active) return this.schedule()
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
-    if (this.bar) return this.drawBar()
     this.setVisible(false)
     this.send({
       mode: 'idle',
@@ -512,89 +481,6 @@ export class Picker {
     // Wait for the first `mode: 'guide'` send before expanding the view over the preview.
     if (this.active || (this.visible && this.shownMode === 'guide')) this.applyBounds(bounds)
     this.schedule()
-  }
-
-  /**
-   * Shows the variations bar, or with null takes it away. Under the walkthrough it's drawn in
-   * the walkthrough's overlay; while picking, not at all.
-   */
-  setBar(bar: Bar | null) {
-    this.bar = bar
-    if (!bar) {
-      this.barHeld = null
-      this.stopBarFlight()
-    }
-    if (this.shown) return this.schedule()
-    this.drawBar()
-  }
-
-  grabBar() {
-    const shown = this.barAt()
-    if (!shown) return
-    this.stopBarFlight()
-    this.barHeld = { at: shown.at, room: shown.room }
-  }
-
-  dragBar(dx: number, dy: number) {
-    const held = this.barHeld
-    if (!held) return
-    held.at = { x: held.at.x + dx, y: held.at.y + dy }
-    this.redraw()
-  }
-
-  endDragBar(release: Point) {
-    const { barHeld: held, area } = this
-    this.barHeld = null
-    if (!held || !area || !this.bar) return this.redraw()
-    const from = clampBar(area, this.barSize, held.at)
-    const speed = Math.hypot(release.x, release.y)
-    const cap = speed > BAR_MAX_THROW_SPEED ? BAR_MAX_THROW_SPEED / speed : 1
-    const velocity = { x: release.x * cap, y: release.y * cap }
-    this.barCorner = barCornerFor(area, this.barSize, from, velocity)
-    setPrefs({ variationsCorner: { ...this.barCorner } })
-    this.flyBar(from, velocity, speed > BAR_THROW_SPEED ? SPRINGS.thrown : SPRINGS.default)
-  }
-
-  private flyBar(from: Point, velocity: Point, config: SpringConfig) {
-    this.stopBarFlight()
-    if (prefersReducedMotion() || this.view.webContents.isDestroyed()) return this.redraw()
-    const flight: Flight = new Flight({
-      frames: this.view.webContents,
-      from,
-      velocity,
-      config,
-      target: () => (this.area ? this.restingBar(this.area).at : from),
-      frame: () => this.redraw(),
-      rest: () => {
-        if (this.barFlight === flight) this.barFlight = null
-        this.redraw()
-      },
-    })
-    this.barFlight = flight
-    this.redraw()
-  }
-
-  private stopBarFlight() {
-    this.barFlight?.stop()
-    this.barFlight = null
-  }
-
-  /**
-   * Where the bar goes: its corner of the page at `area` (null: the page is out of sight, and
-   * so is the bar), beside `chat` when the floating chat is in the same corner.
-   */
-  placeBar(area: Rect | null, chat: FloatingChat | null) {
-    this.area = area
-    this.chat = chat
-    if (this.bar) this.redraw()
-  }
-
-  /** The overlay measured the bar. */
-  setBarSize(width: number, height: number) {
-    const size = { width: Math.ceil(width), height: Math.ceil(height) }
-    if (size.width === this.barSize.width && size.height === this.barSize.height) return
-    this.barSize = size
-    if (this.bar) this.redraw()
   }
 
   /** What's picked so far, outlined while picking. */
@@ -659,9 +545,6 @@ export class Picker {
     // A walkthrough click timed before the page went away finds nothing to show.
     this.clearFade()
     this.guided = null
-    this.bar = null
-    this.barHeld = null
-    this.stopBarFlight()
     this.stop()
     if (!this.view.webContents.isDestroyed()) this.view.webContents.close()
   }
@@ -742,7 +625,6 @@ export class Picker {
               scale: this.scale(),
               run: this.run,
               guide,
-              variations: this.barAt(),
             },
             !wasVisible,
           )
@@ -841,32 +723,6 @@ export class Picker {
     }
   }
 
-  /**
-   * The bar as an overlay over the whole page draws it: under the pointer while held, on its
-   * way to its corner after a throw, or resting in that corner.
-   */
-  private barAt(): VariationsBar | null {
-    const { bar, area, barSize } = this
-    if (!bar || !area) return null
-    if (this.barHeld)
-      return { ...bar, at: clampBar(area, barSize, this.barHeld.at), room: this.barHeld.room }
-    const rest = this.restingBar(area)
-    if (this.barFlight)
-      return { ...bar, at: clampBar(area, barSize, this.barFlight.point), room: rest.room }
-    return { ...bar, ...rest }
-  }
-
-  private restingBar(area: Rect) {
-    return barRest({
-      area,
-      size: this.barSize,
-      corner: this.barCorner,
-      chat: this.chat,
-      inset: BAR_INSET,
-      minWidth: BAR_MIN_WIDTH,
-    })
-  }
-
   private async measureOutlined(): Promise<PickOverlayState['picked']> {
     if (this.outlined.length === 0) return []
     const regions = this.outlined.some((picked) => picked.kind === 'region' && !picked.fixed)
@@ -894,54 +750,6 @@ export class Picker {
         },
       ]
     })
-  }
-
-  /** Draws again: measured while picking or guiding, the bar on its own at once. */
-  private redraw() {
-    if (this.shown) this.schedule()
-    else this.drawBar()
-  }
-
-  /**
-   * The bar on its own (or nothing): the overlay is the bar, with room for its shadow, kept
-   * over the page (never the chrome around it, whose clicks it would take).
-   */
-  private drawBar() {
-    const bar = this.barAt()
-    const { area } = this
-    if (!bar || !area) {
-      this.setVisible(false)
-      return this.send({
-        mode: 'idle',
-        hover: null,
-        picked: [],
-        busy: false,
-        scale: this.scale(),
-        run: this.run,
-      })
-    }
-    const left = area.x + bar.at.x
-    const top = area.y + bar.at.y
-    const x = Math.max(area.x, left - BAR_MARGIN.x)
-    const y = Math.max(area.y, top - BAR_MARGIN.top)
-    const right = Math.min(area.x + area.width, left + this.barSize.width + BAR_MARGIN.x)
-    const bottom = Math.min(area.y + area.height, top + this.barSize.height + BAR_MARGIN.bottom)
-    const bounds = { x, y, width: right - x, height: bottom - y }
-    const wasVisible = this.visible
-    this.send(
-      {
-        mode: 'variations',
-        hover: null,
-        picked: [],
-        busy: false,
-        scale: this.scale(),
-        run: this.run,
-        variations: { ...bar, at: { x: left - x, y: top - y } },
-      },
-      !wasVisible,
-    )
-    this.applyBounds(bounds)
-    if (!wasVisible) this.setVisible(true)
   }
 
   private setVisible(visible: boolean) {

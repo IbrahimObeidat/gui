@@ -36,7 +36,6 @@ import type { ProjectResources } from './project-resources'
 import { clamp, inCanvas } from './tab-helpers'
 import type { TabHost, TabState } from './tab-host'
 import { followSurface, surfaceColor } from './theme'
-import type { FloatingChat } from './variations-bar'
 import { focusWindow, showWindow } from './window-presentation'
 
 const PANEL_MIN = { width: 320, height: 360 }
@@ -93,8 +92,6 @@ export interface ChatPanelOwner {
   /** Docks the chat (on `side`, or the last one) or floats it, as ⇧⌘D does. */
   setDocked(docked: boolean, side?: DockSide): void
   layout(): void
-  /** The chat was laid out (or moved a frame): what floats beside it follows. */
-  chatPlaced(): void
   /** Returns keyboard focus from the bubble back to the page, picker overlay, or window. */
   focusPage(): void
 }
@@ -957,8 +954,9 @@ export class ChatPanel {
 
   /**
    * The user pressed in the page (the preview, a website over it, or the board): the floating
-   * chat, not in use, hides to its bubble, as while picking. Not with a draft or a waiting
-   * card in it, while picking (already its bubble), docked or popped out.
+   * chat, not in use, hides to its bubble, as while picking. Not with a draft, a waiting card
+   * or a set of versions to choose from in it (its row is where the user flips them), while
+   * picking (already its bubble), docked or popped out.
    */
   pagePressed() {
     const chat = this.tab.resources.chat
@@ -966,7 +964,7 @@ export class ChatPanel {
     // (theirs does while the agent works as well).
     if (this.tab.agentInput) return
     if (this.tucked || !chat || !this.chatShown || this.docked) return
-    if (this.drafted || chat.awaitingPermission) return
+    if (this.drafted || chat.awaitingPermission || chat.meta.variations) return
     if (this.tab.state.preview.selecting) return
     this.tucked = true
     this.tab.layout()
@@ -987,7 +985,6 @@ export class ChatPanel {
     if (this.tab.disposed || !this.tab.host.isActive(this.tab)) return
     this.placeChat()
     this.syncSeen()
-    this.tab.chatPlaced()
   }
 
   /**
@@ -1018,22 +1015,6 @@ export class ChatPanel {
       this.tab.sendChat(Events.chatSeen, seen)
     }
     return seen
-  }
-
-  /**
-   * The floating chat (panel or bubble) where it's drawn in the window, and the corner it's
-   * anchored by; null docked or hidden.
-   */
-  floatingChat(): FloatingChat | null {
-    if (!this.chatShown || this.docked) return null
-    const view = this.tab.chatView.getBounds()
-    const rect = {
-      x: view.x + PANEL_SHADOW_MARGIN,
-      y: view.y + PANEL_SHADOW_MARGIN,
-      width: view.width - PANEL_SHADOW_MARGIN * 2,
-      height: view.height - PANEL_SHADOW_MARGIN * 2,
-    }
-    return { rect, corner: { x: this.anchor.x, y: this.anchor.y } }
   }
 
   private placeChat() {

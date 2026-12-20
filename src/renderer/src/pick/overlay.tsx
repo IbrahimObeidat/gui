@@ -1,24 +1,15 @@
-import {
-  type PointerEvent as ReactPointerEvent,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react'
 import {
   type GuideOverlay,
   noteFieldMode,
   type PickOverlayState,
   type Point,
   type Rect,
-  type VariationsBar,
 } from '../../../shared/types'
 import type { PickVoice } from '../../../shared/voice'
 import { gui } from '../lib/api'
 import { cn } from '../lib/cn'
-import { ChevronLeft, ChevronRight, X } from '../lib/icons'
-import { trackDrag } from '../lib/pointer-drag'
-import { Button, IconButton, Kbd } from '../lib/ui'
+import { Kbd } from '../lib/ui'
 import {
   AreaLabel,
   DRAG_THRESHOLD,
@@ -358,18 +349,8 @@ export function PickOverlay() {
 
   // Render strictly by explicit overlay mode so idle or pre-guide frames never fall through to
   // Design Mode's crosshair.
-  const variations = state.variations && <Variations bar={state.variations} />
   if (state.mode === 'idle') return null
-  if (state.mode === 'variations') return variations
-  if (state.mode === 'guide')
-    return state.guide ? (
-      <>
-        <Guide guide={state.guide} />
-        {variations}
-      </>
-    ) : (
-      variations
-    )
+  if (state.mode === 'guide') return state.guide ? <Guide guide={state.guide} /> : null
   const area = drag ? rectBetween(drag.start, drag.end) : null
   const view = { width: window.innerWidth, height: window.innerHeight }
   const editingIndex =
@@ -668,110 +649,6 @@ function useClickRing(clicks: number) {
     return () => clearTimeout(timer)
   }, [clicks])
   return ring
-}
-
-/**
- * The versions the agent wrote of an element (preview_variations), in a corner of the preview
- * that the user can drag or throw it to: ‹ › flip them, as do ← and → here or in the preview,
- * and the page shows each at once, never animated. Use this asks the agent to keep the one
- * showing; × or Esc closes the bar and changes nothing else (undoing the message in the chat
- * takes the versions out). Main places it and fits the overlay to it, so it reports its size.
- */
-function Variations({ bar }: { bar: VariationsBar }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const element = ref.current
-    if (!element) return
-    const report = () => {
-      const { width, height } = element.getBoundingClientRect()
-      gui.variationsSize(width, height)
-    }
-    report()
-    const observer = new ResizeObserver(report)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        event.preventDefault()
-        gui.variations(event.key === 'ArrowLeft' ? 'previous' : 'next')
-      } else if (event.key === 'Escape') {
-        event.preventDefault()
-        gui.variations('close')
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
-  return (
-    <div
-      ref={ref}
-      role="toolbar"
-      aria-label="Versions"
-      data-variations=""
-      // A walkthrough's overlay ends on a click; one here is the bar's.
-      onPointerDown={(event) => {
-        event.stopPropagation()
-        if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return
-        gui.grabVariations()
-        trackDrag(
-          event,
-          (dx, dy) => gui.dragVariations(dx, dy),
-          (velocity) => gui.endDragVariations(velocity),
-        )
-      }}
-      className="absolute flex w-max cursor-grab touch-none select-none flex-col rounded-lg border border-line bg-overlay p-1 text-small text-fg shadow-popover active:cursor-grabbing [&_button]:cursor-default"
-      style={{ left: bar.at.x, top: bar.at.y, maxWidth: bar.room }}
-    >
-      <div className="flex items-center gap-1">
-        <IconButton
-          icon={ChevronLeft}
-          label="Previous version"
-          title="Previous version (←)"
-          onClick={() => gui.variations('previous')}
-        />
-        <IconButton
-          icon={ChevronRight}
-          label="Next version"
-          title="Next version (→)"
-          onClick={() => gui.variations('next')}
-        />
-        {/* Every label in one cell, so the bar is as wide as the longest and never jumps. */}
-        <span aria-live="polite" className="grid min-w-0 px-1.5 tabular-nums">
-          {bar.labels.map((label, i) => (
-            <span
-              // biome-ignore lint/suspicious/noArrayIndexKey: the versions don't change order
-              key={i}
-              aria-hidden={i !== bar.index}
-              data-variation-label={i === bar.index ? '' : undefined}
-              className={cn(
-                'col-start-1 row-start-1 max-w-56 truncate',
-                i !== bar.index && 'invisible',
-              )}
-            >
-              {label}
-            </span>
-          ))}
-        </span>
-        <Button variant="primary" className="shrink-0" onClick={() => gui.variations('use')}>
-          Use this
-        </Button>
-        <IconButton
-          icon={X}
-          label="Close versions"
-          title="Close (Esc)"
-          onClick={() => gui.variations('close')}
-        />
-      </div>
-      {bar.error && (
-        <p role="alert" className="max-w-72 px-2 pt-1 pb-1.5 text-pretty text-danger">
-          {bar.error}
-        </p>
-      )}
-    </div>
-  )
 }
 
 /** Beside the user's pointer, kept inside the view. */

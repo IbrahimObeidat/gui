@@ -1588,20 +1588,11 @@ function registerIpc() {
     if (isPoint(at) && isNumber(dx) && isNumber(dy)) tab.pickWheel(at, dx, dy)
   })
   on(Send.endGuide, (tab) => tab.endGuide())
+  // The chat's versions row (the chat page's own tab).
   on(Send.variations, (tab, action) => {
     if (VARIATION_ACTIONS.includes(action as VariationAction))
       tab.variationsAction(action as VariationAction)
   })
-  on(Send.variationsSize, (tab, width, height) => {
-    if (isNumber(width) && isNumber(height)) tab.variationsSize(width, height)
-  })
-  on(Send.grabVariations, (tab) => tab.grabVariations())
-  on(Send.dragVariations, (tab, dx, dy) => {
-    if (isNumber(dx) && isNumber(dy)) tab.dragVariations(dx, dy)
-  })
-  on(Send.endDragVariations, (tab, velocity) =>
-    tab.endDragVariations(isPoint(velocity) ? velocity : { x: 0, y: 0 }),
-  )
   /** From a preview's own preload, in its page's top frame: the tab whose preview it is. */
   const previewTab = (event: IpcMainEvent | IpcMainInvokeEvent) =>
     event.senderFrame === event.sender.mainFrame

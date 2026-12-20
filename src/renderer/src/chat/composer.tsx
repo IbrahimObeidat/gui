@@ -12,12 +12,14 @@ import {
 } from 'react'
 import { MAX_IMAGES } from '../../../shared/bounded'
 import { matchesShortcut, shortcutText } from '../../../shared/shortcuts'
-import type { ChatMeta, Problem } from '../../../shared/types'
+import type { ChatMeta, Problem, VariationAction, VariationsShown } from '../../../shared/types'
 import { gui } from '../lib/api'
 import { cn } from '../lib/cn'
 import { TechnicalDetails, useReveal } from '../lib/disclosure'
 import {
   ArrowUp,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   type IconComponent,
   Info,
@@ -63,6 +65,7 @@ import {
   useChat,
 } from './store'
 import { NOTE_INSET } from './turn-view'
+import { variationsKey } from './variations-keys'
 
 const NOTICE_MS = 5000
 
@@ -339,6 +342,12 @@ export function Composer({
         <div role="status" className="empty:-mt-2">
           {notice && <Line tone="info">{notice}</Line>}
         </div>
+        {meta.variations && (
+          <VariationsRow
+            shown={meta.variations}
+            onDone={() => input.current?.focus({ preventScroll: true })}
+          />
+        )}
         {commands.element}
         {/* The field's focus look on a frame of several controls, which takes a card's radius.
           Popovers from the controls in it open off its edge (data-popover-anchor), not over it. */}
@@ -613,6 +622,86 @@ function FollowUpCard({
         onClick={onRemove}
       />
     </Card>
+  )
+}
+
+/**
+ * The versions the agent showed in the preview to choose from (preview_variations,
+ * docs/variations.md), right above the message box while the set is up: ‹ › flip them in the
+ * page, as do ← and → while the row has the keyboard (in the page they stay the page's). Use
+ * this asks the agent to keep the one showing; × or Esc closes the row and changes nothing
+ * else. Either way the keyboard goes back to the message box (`onDone`).
+ */
+function VariationsRow({ shown, onDone }: { shown: VariationsShown; onDone: () => void }) {
+  const arrive = useArrive()
+  const act = (action: VariationAction) => {
+    gui.variations(action)
+    if (action === 'use' || action === 'close') onDone()
+  }
+  return (
+    <div className={cn(arrive, 'flex flex-col gap-1')}>
+      <Card
+        tone="inset"
+        padding="none"
+        role="group"
+        aria-label="Versions"
+        aria-keyshortcuts="ArrowLeft ArrowRight Escape"
+        data-variations=""
+        // A click on the name gives the row the keyboard, for ← → and Esc.
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          const action = variationsKey(event.nativeEvent)
+          if (!action) return
+          event.preventDefault()
+          event.stopPropagation()
+          act(action)
+        }}
+        className="flex items-center gap-1 p-1 outline-none"
+      >
+        <span className="flex shrink-0 items-center gap-0.5">
+          <IconButton
+            size="sm"
+            className={TIGHT_HIT_AREA}
+            icon={ChevronLeft}
+            label="Previous version"
+            title="Previous version (←)"
+            onClick={() => act('previous')}
+          />
+          <IconButton
+            size="sm"
+            className={TIGHT_HIT_AREA}
+            icon={ChevronRight}
+            label="Next version"
+            title="Next version (→)"
+            onClick={() => act('next')}
+          />
+        </span>
+        <span
+          data-variation-label=""
+          aria-live="polite"
+          title={shown.label}
+          className="min-w-0 flex-1 truncate px-1 text-small tabular-nums"
+        >
+          {shown.label}
+        </span>
+        <Button size="sm" className="shrink-0" onClick={() => act('use')}>
+          Use this
+        </Button>
+        <IconButton
+          size="sm"
+          className={TIGHT_HIT_AREA}
+          icon={X}
+          label="Close versions"
+          title="Close (Esc)"
+          onClick={() => act('close')}
+        />
+      </Card>
+      {shown.error && (
+        <Line tone="error" role="alert">
+          {shown.error}
+        </Line>
+      )}
+    </div>
   )
 }
 

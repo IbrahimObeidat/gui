@@ -44,8 +44,6 @@ export interface Prefs {
   drawerHeight: number
   /** The canvas corner the floating chat panel was last dropped in; new tabs start there */
   chatCorner: PanelCorner
-  /** The page corner the variations bar was last dropped in; new tabs start there */
-  variationsCorner: PanelCorner
   /** The app each monorepo previews: project root → app dir relative to it */
   apps: Record<string, string>
   /** Agents switched off in Settings; everything installed is on by default */
@@ -111,7 +109,6 @@ const DEFAULTS: Prefs = {
   chatSidebarWidth: 380,
   drawerHeight: DRAWER_HEIGHT.default,
   chatCorner: { x: 'left', y: 'bottom' },
-  variationsCorner: { x: 'left', y: 'bottom' },
   apps: {},
   disabledAgents: [],
   agentSettings: {},
@@ -290,7 +287,6 @@ export function getPrefs(): Prefs {
       chatSidebarWidth: length(parsed.chatSidebarWidth, DEFAULTS.chatSidebarWidth),
       drawerHeight: length(parsed.drawerHeight, DEFAULTS.drawerHeight),
       chatCorner: panelCorner(parsed.chatCorner, DEFAULTS.chatCorner),
-      variationsCorner: panelCorner(parsed.variationsCorner, DEFAULTS.variationsCorner),
       apps: stringRecord(parsed.apps),
       disabledAgents: Array.isArray(parsed.disabledAgents)
         ? parsed.disabledAgents.filter(isAgentId)
@@ -348,7 +344,6 @@ export function getPrefs(): Prefs {
       ...DEFAULTS,
       chatSize: { ...DEFAULTS.chatSize },
       chatCorner: { ...DEFAULTS.chatCorner },
-      variationsCorner: { ...DEFAULTS.variationsCorner },
       apps: {},
       agentSettings: {},
       recentModels: [],

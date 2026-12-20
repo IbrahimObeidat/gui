@@ -68,11 +68,6 @@ mock.module('electron', () => ({
 const { Picker } = await import('../src/main/picker')
 
 const FULL_BOUNDS: Rect = { x: 0, y: 80, width: 1000, height: 600 }
-const BAR = {
-  labels: ['Original', '1 of 2 · Bold', '2 of 2 · Quiet'],
-  index: 1,
-  error: null,
-}
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -167,55 +162,6 @@ describe('Picker mode transitions and flash prevention', () => {
     expect(stopSend?.kind).toBe('send')
     if (stopSend?.kind === 'send') {
       expect(stopSend.state.mode).toBe('idle')
-    }
-  })
-
-  test('variations bar never expands to full bounds at local (24, 16) when entering or exiting a guide', async () => {
-    const pendingBox = deferred<Rect | null>()
-    const picker = makePicker(() => pendingBox.promise)
-    picker.placeBar(FULL_BOUNDS, null)
-    ops = []
-
-    picker.setBar(BAR)
-    // Bar alone: mode is 'variations', sent before bounds, and view is smaller than full preview.
-    expect(ops.map((op) => op.kind)).toEqual(['send', 'bounds', 'visible'])
-    const barOp = ops[0]
-    const smallBoundsOp = ops[1]
-    expect(barOp?.kind).toBe('send')
-    expect(smallBoundsOp?.kind).toBe('bounds')
-    if (barOp?.kind === 'send' && smallBoundsOp?.kind === 'bounds') {
-      expect(barOp.state.mode).toBe('variations')
-      expect(smallBoundsOp.rect.width).toBeLessThan(FULL_BOUNDS.width)
-      expect(smallBoundsOp.rect.height).toBeLessThan(FULL_BOUNDS.height)
-    }
-
-    // Enter guide: while measuring, view must NOT expand to FULL_BOUNDS yet.
-    ops = []
-    expect(picker.guide(FULL_BOUNDS, 7, 'Inspecting hero')).toBe(true)
-    await wait(15)
-    expect(ops).toEqual([])
-
-    // Once measured, mode: 'guide' with full-preview variations.at is sent BEFORE expanding bounds.
-    pendingBox.resolve({ x: 20, y: 30, width: 200, height: 50 })
-    await wait(20)
-    expect(ops.map((op) => op.kind)).toEqual(['send', 'bounds'])
-    const guideOp = ops[0]
-    if (guideOp?.kind === 'send') {
-      expect(guideOp.state.mode).toBe('guide')
-      expect(guideOp.state.variations?.at.y).toBeGreaterThan(400)
-    }
-    expect(ops[1]).toEqual({ kind: 'bounds', rect: FULL_BOUNDS })
-
-    // Exit guide back to variations-only: mode: 'variations' with local offset is sent BEFORE shrinking.
-    ops = []
-    picker.endGuide()
-    expect(ops.map((op) => op.kind)).toEqual(['send', 'bounds'])
-    const backOp = ops[0]
-    const shrunkOp = ops[1]
-    if (backOp?.kind === 'send' && shrunkOp?.kind === 'bounds') {
-      expect(backOp.state.mode).toBe('variations')
-      expect(backOp.state.variations?.at.y).toBeLessThanOrEqual(16)
-      expect(shrunkOp.rect.width).toBeLessThan(FULL_BOUNDS.width)
     }
   })
 
