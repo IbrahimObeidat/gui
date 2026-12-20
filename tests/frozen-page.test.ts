@@ -1,17 +1,59 @@
 import { expect, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
 import type { WebContents } from 'electron'
-import { watchForFreeze } from '../src/main/frozen-page'
+import {
+  type Disturbance,
+  look,
+  type ProcessCpu,
+  stoppedResponding,
+  type Unanswered,
+  watchForFreeze,
+} from '../src/main/frozen-page'
 
-const WAIT = 30
+const WAIT = 20
+/** Waits before a page is ended whatever it's doing (frozen-page.ts) */
+const MOST_WAITS = 15
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-/** Past the moment before a page is asked and both its waits. */
+/** Past the moment before a page is asked, two waits, and its trace. */
 const settled = () => sleep(WAIT * 5)
+/** Past every wait a page can be given. */
+const longest = () => sleep(WAIT * (MOST_WAITS + 4))
 
-/** A page that answers after `delay`, or never. */
+/**
+ * A page that answers after `delay`, or never. While `busy`, its process computes flat out;
+ * while `mainBusy`, Gui's main process does. The watchdog's clock runs at half speed, so a
+ * timer the test machine runs late doesn't count as main held up; `jump` moves it on.
+ */
 function page(delay = 0) {
-  const state = { delay, pid: 1, loading: false, devTools: false, asked: 0 }
+  const state = {
+    delay,
+    pid: 1,
+    loading: false,
+    devTools: false,
+    asked: 0,
+    /** Times the watchdog read Gui's processes */
+    read: 0,
+    busy: false,
+    mainBusy: false,
+    /** CPU times can't be read */
+    blind: false,
+    jump: 0,
+    disturbance: null as Disturbance | null,
+  }
   const log: string[] = []
+  const ended: Unanswered[] = []
+  const start = performance.now()
+  const now = () => start + (performance.now() - start) / 2 + state.jump
+  // CPU seconds used so far, counted on the real clock.
+  let pageCpu = 0
+  let mainCpu = 0
+  let last = performance.now()
+  const ticker = setInterval(() => {
+    const at = performance.now()
+    if (state.busy) pageCpu += (at - last) / 1000
+    if (state.mainBusy) mainCpu += (at - last) / 1000
+    last = at
+  }, 2)
   const wc = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
     isLoadingMainFrame: () => state.loading,
@@ -31,22 +73,39 @@ function page(delay = 0) {
         log.push(`trace ${pid}`)
         await sleep(WAIT / 3)
       },
-      revive: () => {
+      revive: (unanswered) => {
         log.push('revive')
+        ended.push(unanswered)
         state.pid++
         state.delay = 0
+        state.busy = false
       },
+      processes: (): ProcessCpu[] => {
+        state.read++
+        if (state.blind) return [{ pid: state.pid, type: 'Tab' }]
+        return [
+          { pid: state.pid, type: 'Tab', cpu: pageCpu },
+          { pid: 100, type: 'Browser', cpu: mainCpu },
+          // The user's own preview, computing all the time.
+          { pid: 200, type: 'Tab', cpu: performance.now() / 1000 },
+        ]
+      },
+      disturbance: () => state.disturbance,
+      now,
     },
     WAIT,
   )
-  return { wc, state, log }
+  const stop = () => clearInterval(ticker)
+  return { wc, state, log, ended, now, stop }
 }
 
-test('a page that answers is left alone', async () => {
-  const { wc, state, log } = page()
+test('a page that answers is left alone, and its processes are never read', async () => {
+  const { wc, state, log, stop } = page()
   wc.emit('focus')
   await settled()
+  stop()
   expect(state.asked).toBe(1)
+  expect(state.read).toBe(0)
   expect(log).toEqual([])
 })
 
@@ -54,53 +113,200 @@ test.each([
   ['the keyboard', 'focus', undefined],
   ['a key', 'before-input-event', { type: 'keyDown' }],
   ['a click', 'before-mouse-event', { type: 'mouseDown' }],
-])('a frozen page is traced and revived once it gets %s', async (_what, event, input) => {
-  const { wc, state, log } = page(Infinity)
+])('a page that sits idle is traced and revived once it gets %s', async (_what, event, input) => {
+  const { wc, state, log, ended, stop } = page(Infinity)
   wc.emit(event, {}, input)
   // Turned to again meanwhile, it isn't asked twice.
   wc.emit('focus')
   await settled()
   expect(log).toEqual(['trace 1', 'revive'])
   expect(state.asked).toBe(1)
+  expect(ended).toEqual([expect.objectContaining({ state: 'idle', page: 0, rest: 0, after: null })])
   // In its new process it answers, and it's still watched.
   wc.emit('focus')
   await settled()
+  stop()
   expect(state.asked).toBe(2)
   expect(log).toEqual(['trace 1', 'revive'])
 })
 
 test('the pointer moving over a page asks nothing', async () => {
-  const { wc, state } = page(Infinity)
+  const { wc, state, stop } = page(Infinity)
   wc.emit('before-mouse-event', {}, { type: 'mouseMove' })
   await settled()
+  stop()
   expect(state.asked).toBe(0)
 })
 
 test('a page that is only slow is left alone', async () => {
   // It answers in the second wait, or as it is traced.
   for (const delay of [WAIT * 1.5, WAIT * 2.15]) {
-    const { wc, log } = page(delay)
+    const { wc, log, stop } = page(delay)
     wc.emit('focus')
     await settled()
+    stop()
     expect(log).not.toContain('revive')
   }
 })
 
 test('a page that is loading or being debugged is not asked', async () => {
   for (const busy of ['loading', 'devTools'] as const) {
-    const { wc, state } = page(Infinity)
+    const { wc, state, stop } = page(Infinity)
     state[busy] = true
     wc.emit('focus')
     await settled()
+    stop()
     expect(state.asked).toBe(0)
   }
 })
 
-test('a page that crashed and loaded again meanwhile is not ended', async () => {
-  const { wc, state, log } = page(Infinity)
+test('a page that crashed, or loads again, meanwhile is not ended', async () => {
+  for (const meanwhile of ['crashed', 'loads again'] as const) {
+    const { wc, state, log, stop } = page(Infinity)
+    wc.emit('focus')
+    await sleep(WAIT)
+    if (meanwhile === 'crashed') state.pid = 2
+    // A reload in the same process: the old page never answers, and the new one isn't asked.
+    else wc.emit('did-start-loading')
+    await settled()
+    stop()
+    expect(log).not.toContain('revive')
+  }
+})
+
+test('a page busy computing is given time, and answers', async () => {
+  const { wc, state, log, stop } = page(WAIT * 8)
+  state.busy = true
   wc.emit('focus')
-  await sleep(WAIT)
-  state.pid = 2
+  await sleep(WAIT * 12)
+  stop()
+  expect(log).toEqual([])
+  expect(state.read).toBeGreaterThan(2)
+})
+
+test('a page that never stops computing is ended as busy, after the longest wait', async () => {
+  const { wc, state, log, ended, stop } = page(Infinity)
+  state.busy = true
+  wc.emit('focus')
   await settled()
-  expect(log).not.toContain('revive')
+  expect(log).toEqual([])
+  await longest()
+  stop()
+  expect(log).toEqual(['trace 1', 'revive'])
+  expect(ended).toEqual([expect.objectContaining({ state: 'busy', after: null })])
+  expect(ended[0].page).toBeGreaterThan(0.5)
+  // Each of its waits counted.
+  expect(ended[0].ms).toBeGreaterThanOrEqual((MOST_WAITS * WAIT) / 2 - WAIT)
+})
+
+test('an idle page waits while Gui works on what it may be waiting for', async () => {
+  const { wc, state, log, ended, stop } = page(WAIT * 8)
+  state.mainBusy = true
+  wc.emit('focus')
+  await sleep(WAIT * 12)
+  expect(log).toEqual([])
+  // It would have answered; one that doesn't is ended in the end, as waiting.
+  state.delay = Infinity
+  wc.emit('focus')
+  await longest()
+  stop()
+  expect(ended).toEqual([expect.objectContaining({ state: 'waiting', page: 0 })])
+  expect(ended[0].rest).toBeGreaterThan(0.5)
+})
+
+test('a wait main or the machine held up does not count', async () => {
+  // The machine sleeps during its first wait; the page answers in its third.
+  const answers = page(WAIT * 2.6)
+  answers.wc.emit('focus')
+  await sleep(WAIT * 1.2)
+  answers.state.jump += WAIT * 20
+  await settled()
+  answers.stop()
+  expect(answers.log).toEqual([])
+
+  // One that never answers is still ended, two fair waits later, and the report says so.
+  const frozen = page(Infinity)
+  frozen.wc.emit('focus')
+  await sleep(WAIT * 1.2)
+  frozen.state.jump += WAIT * 20
+  await settled()
+  frozen.stop()
+  expect(frozen.log).toEqual(['trace 1', 'revive'])
+  expect(frozen.ended).toEqual([expect.objectContaining({ state: 'idle', heldUp: 1 })])
+})
+
+test('just after the machine wakes, an idle page is given time', async () => {
+  const { wc, state, log, ended, now, stop } = page(WAIT * 8)
+  state.disturbance = { at: now(), by: 'wake' }
+  wc.emit('focus')
+  await sleep(WAIT * 12)
+  expect(log).toEqual([])
+  // Once the machine has been awake a while, a page that doesn't answer is ended again.
+  state.delay = Infinity
+  state.disturbance = { at: now() - (MOST_WAITS - 3) * WAIT, by: 'gpu' }
+  wc.emit('focus')
+  await sleep(WAIT * 9)
+  stop()
+  expect(log).toEqual(['trace 1', 'revive'])
+  expect(ended).toEqual([expect.objectContaining({ state: 'idle', after: 'gpu' })])
+})
+
+test('a page whose CPU time cannot be read is ended as before, once idle or not', async () => {
+  const { wc, state, log, ended, stop } = page(Infinity)
+  state.blind = true
+  state.busy = true
+  wc.emit('focus')
+  await settled()
+  stop()
+  expect(log).toEqual(['trace 1', 'revive'])
+  expect(ended).toEqual([expect.objectContaining({ state: 'unknown', page: null, rest: null })])
+})
+
+test('what a page did is read from its own process and the rest of Gui, never other pages', () => {
+  const before = [
+    { pid: 1, type: 'Tab', cpu: 10 },
+    { pid: 2, type: 'Browser', cpu: 5 },
+    { pid: 3, type: 'GPU', cpu: 7 },
+    { pid: 4, type: 'Tab', cpu: 0 },
+  ]
+  const after = (page: number, browser: number, gpu: number) => [
+    { pid: 1, type: 'Tab', cpu: 10 + page },
+    { pid: 2, type: 'Browser', cpu: 5 + browser },
+    { pid: 3, type: 'GPU', cpu: 7 + gpu },
+    { pid: 4, type: 'Tab', cpu: 100 },
+    // Started meanwhile: it has no earlier time to count from.
+    { pid: 5, type: 'Utility', cpu: 50 },
+  ]
+  const busy = look(1, before, after(2, 0, 0), 2000)
+  expect(busy.state).toBe('busy')
+  expect(busy.page).toBeCloseTo(1)
+  expect(busy.rest).toBeCloseTo(0)
+  const waiting = look(1, before, after(0.01, 0.6, 0.6), 2000)
+  expect(waiting.state).toBe('waiting')
+  expect(waiting.page).toBeCloseTo(0.005)
+  expect(waiting.rest).toBeCloseTo(0.6)
+  expect(look(1, before, after(0.01, 0.1, 0.1), 2000).state).toBe('idle')
+  expect(look(1, null, after(2, 0, 0), 2000).state).toBe('unknown')
+  expect(look(9, before, after(2, 0, 0), 2000).state).toBe('unknown')
+})
+
+test('a crash report says how a page that stopped answering looked, in fixed words', () => {
+  const unanswered: Unanswered = {
+    state: 'idle',
+    ms: 4210,
+    page: 0.004,
+    rest: 0.031,
+    heldUp: 0,
+    after: null,
+  }
+  expect(stoppedResponding(unanswered)).toBe(
+    'stopped responding: idle 4 s, page cpu 0%, rest cpu 3%',
+  )
+  expect(
+    stoppedResponding({ ...unanswered, state: 'busy', ms: 30_000, page: 0.97, heldUp: 2 }),
+  ).toBe('stopped responding: busy 30 s, page cpu 97%, rest cpu 3%, 2 held up')
+  expect(
+    stoppedResponding({ ...unanswered, state: 'unknown', page: null, rest: null, after: 'wake' }),
+  ).toBe('stopped responding: unknown 4 s, after a wake')
+  expect(stoppedResponding({ ...unanswered, after: 'gpu' })).toEndWith(', after a GPU restart')
 })

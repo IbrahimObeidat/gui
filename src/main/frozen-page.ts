@@ -1,15 +1,114 @@
 import type { WebContents } from 'electron'
 
-/** How long a page has to answer, in each of its two waits (`watchForFreeze`). */
+/** How long a page has to answer, in each of its waits (`watchForFreeze`). */
 const ANSWER_MS = 2000
+/**
+ * Waits a page may go unanswered before it's ended whatever it's doing (30 s): one that
+ * computes that long without a break is likely in an endless loop. Also how long after the
+ * machine wakes, or Gui's GPU process goes away, that a page that's only waiting is given.
+ */
+const MOST_WAITS = 15
+/** Of one core, over a wait: a page that used this much is busy, not stuck. */
+const BUSY_PAGE = 0.1
+/**
+ * Of one core, over a wait: Gui's main, GPU and helper processes together working this hard
+ * may be what an idle page is waiting on (a paste being encoded, shaders compiling).
+ */
+const BUSY_REST = 0.5
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-interface Frozen {
+/** One of Gui's processes and the CPU time it has used, as `app.getAppMetrics()` lists it. */
+export interface ProcessCpu {
+  pid: number
+  /** `Tab` for a page; `Browser`, `GPU`, `Utility` and so on for the rest of Gui */
+  type: string
+  /** Seconds of CPU since it started; unset where Electron can't tell */
+  cpu?: number
+}
+
+/** Something that held the machine or Gui's drawing up a moment ago. */
+export interface Disturbance {
+  /** When, by `now()` */
+  at: number
+  /** The machine woke or its screen was unlocked; Gui's GPU process went away */
+  by: 'wake' | 'gpu'
+}
+
+/** How a page that stopped answering looked when it was ended, for its crash report. */
+export interface Unanswered {
+  /**
+   * busy: it kept computing. waiting: it sat idle while the rest of Gui worked, which it may
+   * have been waiting on. idle: it sat idle, and so did the rest of Gui. unknown: its CPU
+   * time couldn't be read.
+   */
+  state: 'busy' | 'waiting' | 'idle' | 'unknown'
+  /** How long it had to answer, without the time main or the machine was held up */
+  ms: number
+  /** Shares of one core the page, and the rest of Gui, used over its last wait */
+  page: number | null
+  rest: number | null
+  /** Waits that ran long because main or the machine was held up; they don't count */
+  heldUp: number
+  /** It was asked just after the machine woke, or Gui's GPU process went away */
+  after: Disturbance['by'] | null
+}
+
+export interface PageWatch {
   /** Takes down where the page's process stands, before it's ended */
   trace(pid: number): Promise<void>
   /** Ends the process and loads the page again */
-  revive(): void
+  revive(unanswered: Unanswered): void
+  processes(): readonly ProcessCpu[]
+  /** The last time the machine woke or Gui's GPU process went away, if it has */
+  disturbance(): Disturbance | null
+  now?(): number
+}
+
+type Look = Pick<Unanswered, 'state' | 'page' | 'rest'>
+
+/** What a page did over a wait of `ms`, from its processes' CPU times before and after it. */
+export function look(
+  pid: number,
+  before: readonly ProcessCpu[] | null,
+  after: readonly ProcessCpu[],
+  ms: number,
+): Look {
+  const was = new Map(before?.map(({ pid, cpu }) => [pid, cpu]))
+  const used = ({ pid, cpu }: ProcessCpu) => {
+    const earlier = was.get(pid)
+    return cpu === undefined || earlier === undefined ? null : Math.max(0, cpu - earlier)
+  }
+  const mine = after.find((process) => process.pid === pid)
+  const page = mine ? used(mine) : null
+  if (page === null || ms <= 0) return { state: 'unknown', page: null, rest: null }
+  // Other pages are left out: the user's own previews may compute all they like, and no page
+  // waits on another.
+  let rest = 0
+  for (const process of after) {
+    if (process.pid !== pid && process.type !== 'Tab') rest += used(process) ?? 0
+  }
+  const seconds = ms / 1000
+  const share = { page: page / seconds, rest: rest / seconds }
+  const state = share.page >= BUSY_PAGE ? 'busy' : share.rest >= BUSY_REST ? 'waiting' : 'idle'
+  return { state, ...share }
+}
+
+/**
+ * What a crash report says of a page ended because it stopped answering: fixed words and
+ * numbers, never anything of the page's.
+ */
+export function stoppedResponding({ state, ms, page, rest, heldUp, after }: Unanswered) {
+  const percent = (share: number) => `${Math.round(share * 100)}%`
+  return [
+    `stopped responding: ${state} ${Math.round(ms / 1000)} s`,
+    page !== null && rest !== null && `page cpu ${percent(page)}, rest cpu ${percent(rest)}`,
+    heldUp > 0 && `${heldUp} held up`,
+    after === 'wake' && 'after a wake',
+    after === 'gpu' && 'after a GPU restart',
+  ]
+    .filter(Boolean)
+    .join(', ')
 }
 
 /**
@@ -18,9 +117,18 @@ interface Frozen {
  * tab and back doesn't help. (The chat has, as a pick handed it the keyboard.) Chromium says so
  * only 15 seconds after a click or key went unanswered, so the page is asked itself, a moment
  * after the user turns to it: it got the keyboard, a key, or a click.
+ *
+ * Not answering isn't enough to end it: a page may only be busy (a long chat drawn on a slow
+ * laptop), or waiting on the rest of Gui. One whose process sits idle for two waits in a row,
+ * while the rest of Gui does too, is stuck, and is ended at once. One that keeps computing, or
+ * waits while Gui works, is given until `MOST_WAITS`. So is one asked just after the machine
+ * wakes, or Gui's GPU process goes away, as a page comes back from those slowly.
  */
-export function watchForFreeze(wc: WebContents, { trace, revive }: Frozen, wait = ANSWER_MS) {
+export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_MS) {
+  const now = watch.now ?? Date.now
   let asking = false
+  /** Loads the page started: one that loads again meanwhile can't answer what was asked */
+  let loads = 0
 
   const ask = async () => {
     // What was just asked of it may be what freezes it.
@@ -28,6 +136,8 @@ export function watchForFreeze(wc: WebContents, { trace, revive }: Frozen, wait 
     // Loading, it can't answer yet; with its DevTools open, it may be stopped at a breakpoint.
     if (wc.isDestroyed() || wc.isLoadingMainFrame() || wc.isDevToolsOpened()) return
     const pid = wc.getOSProcessId()
+    const loadsAsked = loads
+    const asked = now()
     let answered = false
     const answer = wc.mainFrame
       .executeJavaScript('0')
@@ -36,10 +146,40 @@ export function watchForFreeze(wc: WebContents, { trace, revive }: Frozen, wait 
       .then(() => {
         answered = true
       })
-    // Twice: the first wait can run out because the Mac slept, or main itself was held up.
-    for (let waits = 0; waits < 2 && !answered; waits++) await Promise.race([answer, sleep(wait)])
-    if (!answered) await trace(pid)
-    if (!answered && !wc.isDestroyed() && wc.getOSProcessId() === pid) revive()
+    // Its processes' CPU times are read only once it hasn't answered: a page that does costs
+    // nothing more.
+    let before: readonly ProcessCpu[] | null = null
+    let waited = 0
+    let heldUp = 0
+    let inRow = 0
+    for (let waits = 1; ; waits++) {
+      const started = now()
+      await Promise.race([answer, sleep(wait)])
+      if (answered) return
+      const gone = wc.isDestroyed() || wc.getOSProcessId() !== pid || loads !== loadsAsked
+      if (gone || wc.isLoadingMainFrame() || wc.isDevToolsOpened()) return
+      const took = now() - started
+      const after = watch.processes()
+      const seen = look(pid, before, after, took)
+      before = after
+      // A wait that ran long is main or the whole machine held up (it slept): the answer may
+      // be waiting behind it, so it doesn't count, and the next two have to.
+      if (took > wait * 1.5) {
+        heldUp++
+        inRow = 0
+      } else inRow++
+      waited += Math.min(took, wait)
+      const disturbed = watch.disturbance()
+      const shaken = disturbed !== null && disturbed.at > asked - MOST_WAITS * wait
+      const calm = !disturbed || now() - disturbed.at > MOST_WAITS * wait
+      const stuck = inRow >= 2 && calm && (seen.state === 'idle' || seen.state === 'unknown')
+      if (!stuck && waits < MOST_WAITS) continue
+      // A moment for an answer behind the last wait: on Windows and Linux, nothing is traced.
+      await Promise.all([watch.trace(pid), Promise.race([answer, sleep(wait / 8)])])
+      if (answered || wc.isDestroyed() || wc.getOSProcessId() !== pid) return
+      watch.revive({ ...seen, ms: waited, heldUp, after: shaken ? disturbed.by : null })
+      return
+    }
   }
 
   const turnedTo = () => {
@@ -51,6 +191,9 @@ export function watchForFreeze(wc: WebContents, { trace, revive }: Frozen, wait 
         asking = false
       })
   }
+  wc.on('did-start-loading', () => {
+    loads++
+  })
   wc.on('focus', turnedTo)
   wc.on('before-input-event', turnedTo)
   wc.on('before-mouse-event', (_event, mouse) => {

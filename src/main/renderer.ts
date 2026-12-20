@@ -1,9 +1,9 @@
 import { join } from 'node:path'
-import { app, type WebContents } from 'electron'
+import { app, powerMonitor, type WebContents } from 'electron'
 import { IS_MAC } from '../shared/platform'
 import { appEnding, sendCrashReport } from './crash-reports'
 import { openExternal } from './desktop-open'
-import { watchForFreeze } from './frozen-page'
+import { type Disturbance, watchForFreeze } from './frozen-page'
 import { execFile } from './process'
 import { RendererExits } from './renderer-exits'
 
@@ -71,9 +71,10 @@ const exits = new RendererExits(
  * A page that keeps crashing or freezing stops being reloaded.
  */
 function keepAlive(wc: WebContents) {
+  watchMachine()
   let reloads: number[] = []
   /** Its process is ended because the page froze, which is what's reported. */
-  let froze = false
+  let froze: string | null = null
   const mayReload = () => {
     const now = Date.now()
     reloads = reloads.filter((at) => now - at < 60_000)
@@ -81,8 +82,8 @@ function keepAlive(wc: WebContents) {
   }
   wc.on('render-process-gone', (_event, details) => {
     if (details.reason === 'clean-exit' || wc.isDestroyed()) return
-    const reason = froze ? 'stopped responding' : details.reason
-    froze = false
+    const reason = froze ?? details.reason
+    froze = null
     console.error(`[gui] ${wc.getURL()} renderer gone (${reason})`)
     // Which page, not its full address: a file URL names the user's folders.
     const page = wc.getURL().split('/').pop()?.split(/[?#]/)[0] ?? 'unknown'
@@ -96,9 +97,46 @@ function keepAlive(wc: WebContents) {
     trace: traceProcess,
     revive: () => {
       if (!mayReload()) return
-      froze = true
+      froze = 'stopped responding'
       wc.forcefullyCrashRenderer()
     },
+    processes: appProcesses,
+    disturbance: () => disturbed,
+  })
+}
+
+/** Gui's processes and the CPU time each has used, for telling a busy page from a stuck one. */
+function appProcesses() {
+  try {
+    return app.getAppMetrics().map(({ pid, type, cpu }) => ({
+      pid,
+      type,
+      cpu: cpu.cumulativeCPUUsage,
+    }))
+  } catch {
+    return []
+  }
+}
+
+/** When the machine last woke or its screen was unlocked, or Gui's GPU process went away. */
+let disturbed: Disturbance | null = null
+let watchingMachine = false
+
+/**
+ * Pages come back slowly from those: their process may have to be read back from disk, or
+ * wait for a new GPU process before it can draw. Until ready, `powerMonitor` can't be used;
+ * Gui's pages are made after.
+ */
+function watchMachine() {
+  if (watchingMachine) return
+  watchingMachine = true
+  const woke = () => {
+    disturbed = { at: Date.now(), by: 'wake' }
+  }
+  powerMonitor.on('resume', woke)
+  powerMonitor.on('unlock-screen', woke)
+  app.on('child-process-gone', (_event, details) => {
+    if (details.type === 'GPU') disturbed = { at: Date.now(), by: 'gpu' }
   })
 }
 
