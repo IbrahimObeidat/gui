@@ -6,6 +6,7 @@ import type { ContentBlock } from '@agentclientprotocol/sdk'
 import { settleHistory } from '../src/main/history-record'
 import { buildPrompt, SPOKEN_LINE } from '../src/main/prompt'
 import { MAX_PICK_NOTE_CHARS } from '../src/shared/bounded'
+import { acceleratorKeys } from '../src/shared/shortcuts'
 import { type ElementContext, noteFieldMode } from '../src/shared/types'
 
 // The renderer's modules reach for `window.gui` as they load; provide a minimal stand-in.
@@ -97,15 +98,19 @@ describe("a pick's field", () => {
 
   const says = (mode: Parameters<typeof noteFieldText>[0]) => {
     const { hints, ...rest } = noteFieldText(mode, 1)
-    return { ...rest, hints: hints.map(({ keys, what }) => `${keys.join('')} ${what}`) }
+    return { ...rest, hints: hints.map(({ keys, what }) => `${keys.join(' ')} ${what}`) }
   }
+  // A hint's keys as this computer draws them, as its menus do: "⇧ ↩ New line" on a Mac,
+  // "Shift Enter New line" on Linux and Windows.
+  const hint = (accelerator: string, what: string) =>
+    `${acceleratorKeys(accelerator).join(' ')} ${what}`
 
   test('as a comment: Return sends, Shift+Return is a new line, Esc closes; no note limit', () => {
     expect(says('comment')).toEqual({
       label: 'Comment on selection 1',
       placeholder: 'Add a comment…',
       maxLength: undefined,
-      hints: ['↩ Send', '⇧↩ New line', 'Esc Close'],
+      hints: [hint('Enter', 'Send'), hint('Shift+Enter', 'New line'), hint('Escape', 'Close')],
     })
   })
 
@@ -115,14 +120,18 @@ describe("a pick's field", () => {
     expect(says('feedback')).toEqual({
       ...note,
       maxLength,
-      hints: ['↩ Send', '⇧↩ Add more', 'Esc Close'],
+      hints: [hint('Enter', 'Send'), hint('Shift+Enter', 'Add more'), hint('Escape', 'Close')],
     })
     expect(says('remote')).toEqual({
       ...note,
       maxLength,
-      hints: ['↩ Save', '⇧↩ Add more', 'Esc Close'],
+      hints: [hint('Enter', 'Save'), hint('Shift+Enter', 'Add more'), hint('Escape', 'Close')],
     })
-    expect(says('note')).toEqual({ ...note, maxLength, hints: ['↩ Save', 'Esc Close'] })
+    expect(says('note')).toEqual({
+      ...note,
+      maxLength,
+      hints: [hint('Enter', 'Save'), hint('Escape', 'Close')],
+    })
   })
 })
 
