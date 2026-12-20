@@ -24,7 +24,11 @@ export interface ShownNotice {
 /** Where notifications go: the system's, or the e2e record (`electronNotices`). */
 export interface NoticeSink {
   supported(): boolean
-  /** `onClick` and `onGone` (closed by the user or the system) are the notice's own events. */
+  /**
+   * `onClick` and `onGone` (closed by the user or the system) are the notice's own events.
+   * Either may come before `show` returns: Electron on Linux reports a notice it could not show
+   * (no notification daemon) from inside `show`.
+   */
   show(text: NoticeText, onClick: () => void, onGone: () => void): ShownNotice
 }
 
@@ -105,8 +109,8 @@ export interface FinishedTurn {
  */
 export class WaitingNotice {
   private inWait = false
-  private shown: ShownNotice | null = null
-  private doneShown: ShownNotice | null = null
+  private shown: HeldNotice | null = null
+  private doneShown: HeldNotice | null = null
 
   constructor(
     private readonly options: {
@@ -146,18 +150,21 @@ export class WaitingNotice {
       supported: this.sink.supported(),
     })
     if (!notify) return
-    const shown = this.sink.show(
-      noticeText(card.agent, card.project, card.kind),
-      () => {
-        if (this.shown !== shown || this.options.signal.aborted) return
-        this.release()
-        this.options.onClick()
-      },
-      () => {
-        if (this.shown === shown) this.shown = null
-      },
+    const held = new HeldNotice()
+    this.shown = held
+    held.hold(
+      this.sink.show(
+        noticeText(card.agent, card.project, card.kind),
+        () => {
+          if (this.shown !== held || this.options.signal.aborted) return
+          this.release()
+          this.options.onClick()
+        },
+        () => {
+          if (this.shown === held) this.shown = null
+        },
+      ),
     )
-    this.shown = shown
   }
 
   /** The thread came to rest with no further queued turn running (`ChatController`'s `threadIdle`). */
@@ -176,18 +183,21 @@ export class WaitingNotice {
     if (!notify) return
     // Replace any older unclicked finished banner for this same tab.
     this.clearDone()
-    const shown = this.sink.show(
-      doneNoticeText(turn.agent, turn.project, turn.status),
-      () => {
-        if (this.doneShown !== shown || this.options.signal.aborted) return
-        this.releaseDone()
-        ;(this.options.onDoneClick ?? this.options.onClick)()
-      },
-      () => {
-        if (this.doneShown === shown) this.doneShown = null
-      },
+    const held = new HeldNotice()
+    this.doneShown = held
+    held.hold(
+      this.sink.show(
+        doneNoticeText(turn.agent, turn.project, turn.status),
+        () => {
+          if (this.doneShown !== held || this.options.signal.aborted) return
+          this.releaseDone()
+          ;(this.options.onDoneClick ?? this.options.onClick)()
+        },
+        () => {
+          if (this.doneShown === held) this.doneShown = null
+        },
+      ),
     )
-    this.doneShown = shown
   }
 
   /** The user is back on this chat or started a new turn: dismiss any stale finished banner. */
@@ -224,6 +234,26 @@ export class WaitingNotice {
     const shown = this.doneShown
     this.doneShown = null
     return shown
+  }
+}
+
+/**
+ * A notice as `WaitingNotice` holds it, made before the sink shows it: the notice's own events
+ * may come from inside `show` (see `NoticeSink`), before there is anything else to compare
+ * them with. Closed before the sink's notice comes, it closes that notice as it comes.
+ */
+class HeldNotice implements ShownNotice {
+  private notice: ShownNotice | null = null
+  private closed = false
+
+  hold(notice: ShownNotice) {
+    if (this.closed) notice.close()
+    else this.notice = notice
+  }
+
+  close() {
+    this.closed = true
+    this.notice?.close()
   }
 }
 

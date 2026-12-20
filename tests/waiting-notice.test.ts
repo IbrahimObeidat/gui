@@ -216,6 +216,65 @@ test('finished threads notify when away, replace stale banners, clear on seen/cl
   expect(sounds).toEqual(['done', 'error', 'done', 'done', 'done'])
 })
 
+/**
+ * A sink that runs `during` inside `show`, before it returns. Electron on Linux emits 'failed'
+ * there when no notification daemon answers, so the notice is gone before `show` returns.
+ */
+function setupDuringShow(
+  during: (events: { click(): void; gone(): void }, closing: AbortController) => void,
+) {
+  const closed: string[] = []
+  const state = { clicks: 0 }
+  const closing = new AbortController()
+  const sink: NoticeSink = {
+    supported: () => true,
+    show(text, click, gone) {
+      during({ click, gone }, closing)
+      return { close: () => closed.push(text.title) }
+    },
+  }
+  const notice = new WaitingNotice({
+    enabled: () => true,
+    doneEnabled: () => true,
+    signal: closing.signal,
+    onClick: () => state.clicks++,
+    sink,
+  })
+  return { notice, closed, state }
+}
+
+test('a notice the system drops while showing it is let go, for a wait and a finished thread', () => {
+  const { notice, closed } = setupDuringShow(({ gone }) => gone())
+  expect(() => notice.cardWaiting(CARD)).not.toThrow()
+  notice.settle(false)
+  expect(() => notice.turnFinished(DONE_TURN)).not.toThrow()
+  // The next finished thread has nothing to replace: the last one is already gone.
+  expect(() => notice.turnFinished({ ...DONE_TURN, status: 'error' })).not.toThrow()
+  notice.seen()
+  expect(closed).toEqual([])
+})
+
+test('a click reported while showing acts once, like any click', () => {
+  const { notice, closed, state } = setupDuringShow(({ click }) => click())
+  expect(() => notice.cardWaiting(CARD)).not.toThrow()
+  expect(state.clicks).toBe(1)
+  notice.settle(false)
+  expect(() => notice.turnFinished(DONE_TURN)).not.toThrow()
+  expect(state.clicks).toBe(2)
+  notice.seen()
+  expect(closed).toEqual([])
+})
+
+test('a notice whose project closes while it shows is closed as soon as it has shown', () => {
+  const wait = setupDuringShow((_events, closing) => closing.abort())
+  wait.notice.cardWaiting(CARD)
+  expect(wait.closed).toEqual(['Claude is waiting for your OK'])
+
+  const done = setupDuringShow((_events, closing) => closing.abort())
+  done.notice.turnFinished(DONE_TURN)
+  expect(done.closed).toEqual(['Claude finished'])
+})
+
 test('waiting cards chime once per wait when sounds are on, never on auto-approved or muted', () => {
   const { notice, sounds, state } = setup({ soundsEnabled: true })
   notice.cardWaiting({ ...CARD, waiting: false })
