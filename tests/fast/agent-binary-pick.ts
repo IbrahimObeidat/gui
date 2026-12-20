@@ -73,8 +73,9 @@ unixTest('the first one, when it already works, is still the one', async () => {
   })
 })
 
-// Gui also looks where installers put Claude Code; a real one there (when this file is run
-// on its own, outside the wrapper's home folder) would be found instead.
+// Gui also looks where installers put Claude Code; a real one there would be found instead.
+// The wrapper's empty home folder hides those under home, not /opt/homebrew/bin or
+// /usr/local/bin (Homebrew's): the wrapper allows this skip only for a Claude Code there.
 const elsewhere = ['.local/bin', '.claude/local', '.npm-global/bin', '.bun/bin']
   .map((folder) => join(homedir(), folder))
   .concat('/opt/homebrew/bin', '/usr/local/bin')

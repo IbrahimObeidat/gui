@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from 'bun:test'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -10,6 +10,13 @@ import { promisify } from 'node:util'
 // Claude Code installed on this computer isn't found in place of its stand-ins.
 const home = mkdtempSync(join(tmpdir(), 'gui-binary-pick-home-'))
 afterAll(() => rmSync(home, { recursive: true, force: true }))
+
+// Gui also looks in /opt/homebrew/bin and /usr/local/bin, outside any home folder. With a
+// Claude Code there (Homebrew puts it there), the case "none it can run" is skipped: the one
+// skip allowed, and only then.
+const systemClaude = ['/opt/homebrew/bin', '/usr/local/bin'].some((folder) =>
+  existsSync(join(folder, 'claude')),
+)
 
 test('Gui runs a Claude Code of the user’s it supports, with isolated stubs', async () => {
   const file = join(import.meta.dirname, 'fast', 'agent-binary-pick.ts')
@@ -21,5 +28,8 @@ test('Gui runs a Claude Code of the user’s it supports, with isolated stubs', 
   const report = `${result.stdout}${result.stderr}`
   expect(report).toContain('\n 0 fail\n')
   expect(report).toMatch(/\n \d+ pass\n/)
-  if (process.platform !== 'win32') expect(report).not.toContain(' skip\n')
+  if (process.platform !== 'win32') {
+    if (systemClaude) expect(report).toContain('\n 1 skip\n')
+    else expect(report).not.toContain(' skip\n')
+  }
 }, 20_000)
