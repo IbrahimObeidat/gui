@@ -299,6 +299,26 @@ function sessionGreeting(meta: Record<string, unknown> | null | undefined) {
 /** ACP's extension for a message into the running turn; agents say they take it at initialize. */
 const STEER_METHOD = '_session/steering'
 
+/**
+ * claude-agent-acp's report of the login its CLI runs on (its `authStatus` extension, which
+ * it names in its capabilities' `_meta`): `{ authStatus: { kind } }`, where `none` means it
+ * knows it isn't signed in. It starts a session signed out all the same, and only the first
+ * prompt fails, so this is how a check that starts one tells.
+ */
+const AUTH_STATUS_METHOD = '_auth/status_update'
+
+function reportsAuthStatus(capabilities: acp.AgentCapabilities | null | undefined) {
+  const meta = capabilities?._meta
+  return isRecord(meta) && isRecord(meta.authStatus)
+}
+
+/** Signed in or not, from an AUTH_STATUS_METHOD report; null when it doesn't say. */
+function signedInFrom(params: unknown): boolean | null {
+  const status = isRecord(params) ? params.authStatus : null
+  const kind = isRecord(status) ? status.kind : null
+  return typeof kind === 'string' ? kind !== 'none' : null
+}
+
 function advertisesSteering(meta: Record<string, unknown> | null | undefined) {
   const steering = meta?.steering
   return isRecord(steering) && steering.supported === true
@@ -335,12 +355,23 @@ export class AgentSession {
   private signInError: ((error: unknown) => AgentAuthError) | null = null
   /** The session's subagents, which updates and requests may come from */
   private subagents = new SubagentRouter()
+  /** The agent reports whether it's signed in (AUTH_STATUS_METHOD) */
+  private reportsAuth = false
+  /** Its latest report; null until it sends one */
+  private signedIn: boolean | null = null
+  /** Settles at the agent's first report */
+  private firstAuthReport: Promise<void>
+  private authReported: () => void = () => undefined
 
   constructor(
     readonly agentId: AgentId,
     private readonly cwd: string,
     private readonly handlers: AgentHandlers,
-  ) {}
+  ) {
+    this.firstAuthReport = new Promise((resolve) => {
+      this.authReported = resolve
+    })
+  }
 
   async start({
     mcpServers,
@@ -435,6 +466,11 @@ export class AgentSession {
         })
       })
       .onRequest(acp.methods.client.elicitation.create, (ctx) => this.answerForm(ctx.params))
+      .onNotification(AUTH_STATUS_METHOD, signedInFrom, ({ params: signedIn }) => {
+        if (signedIn === null) return
+        this.signedIn = signedIn
+        this.authReported()
+      })
     if (definition.id === 'cursor') {
       app.onRequest('cursor/ask_question', z.unknown().parse, () => ({
         outcome: { outcome: 'skipped', reason: 'Ask the user in normal chat instead.' },
@@ -518,6 +554,7 @@ export class AgentSession {
       : []
     this.signInError = (error) =>
       new AgentAuthError(signInMessage(definition, error, methods.length > 0), methods)
+    this.reportsAuth = reportsAuthStatus(init.agentCapabilities)
 
     const servers = mcpServersFor(init.agentCapabilities, mcpServers)
     offerObserver?.({
@@ -593,6 +630,25 @@ export class AgentSession {
       models: this.models,
       commands: this.commands,
     }
+  }
+
+  /**
+   * After `start`: the error the first prompt would fail with when the agent reports it isn't
+   * signed in (AUTH_STATUS_METHOD), so a check can ask the user to sign in before they send
+   * anything. Waits up to `ms` for the agent's first report; null when it reports a login,
+   * reports nothing by then, or doesn't report at all.
+   */
+  async signInRequired(ms: number): Promise<AgentAuthError | null> {
+    if (!this.reportsAuth || !this.signInError) return null
+    if (this.signedIn === null) {
+      let timer: NodeJS.Timeout | undefined
+      const waited = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms)
+      })
+      await Promise.race([this.firstAuthReport, waited, this.exited.catch(() => undefined)])
+      clearTimeout(timer)
+    }
+    return this.signedIn === false && !this.disposed ? this.signInError(new Error('')) : null
   }
 
   /**

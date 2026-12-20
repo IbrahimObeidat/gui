@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test'
+import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -23,10 +24,30 @@ const lists = new Map<AgentId, ModelSettings>()
 const checks = { running: 0, most: 0 }
 class AgentMissingError extends Error {}
 class AgentAuthError extends Error {
-  readonly methods = []
+  readonly failure = 'signed_out'
+  constructor(
+    message: string,
+    readonly methods: { id: string; name: string; terminalArgs: string[] | null }[] = [],
+  ) {
+    super(message)
+  }
 }
 /** Agents whose check finds the user isn't signed in */
 const signedOut = new Set<AgentId>()
+/**
+ * Agents that start a session signed out, and only say so once it's up (Claude's adapter,
+ * AgentSession.signInRequired), with Claude's sign-in
+ */
+const saysSignedOut = new Set<AgentId>()
+const CLAUDE_LOGIN = {
+  id: 'claude-ai-login',
+  name: 'Claude Subscription',
+  terminalArgs: ['--cli', 'auth', 'login', '--claudeai'],
+}
+/** Sign-ins run in the agent's own CLI (`runSignIn`): its arguments */
+const signIns: string[][] = []
+/** Usage events sent */
+const tracked: { event: string; props: unknown }[] = []
 /** The user's own Codex is below Gui's floor, until they update it */
 let codexTooOld = false
 /** What `agentBinary` found, until `forgetBinaries` (as in agent-binaries.ts) */
@@ -81,7 +102,38 @@ mock.module('../../src/main/agent', () => ({
       if (signedOut.has(this.id)) throw new AgentAuthError(`Sign in to ${this.id}.`)
       return { models: lists.get(this.id) ?? null }
     }
+    async signInRequired() {
+      return saysSignedOut.has(this.id)
+        ? new AgentAuthError(`${this.id} is not signed in.`, [CLAUDE_LOGIN])
+        : null
+    }
     dispose() {}
+  },
+}))
+mock.module('../../src/main/analytics', () => ({
+  track: (event: string, props: unknown) => tracked.push({ event, props }),
+}))
+// Sign-in runs the CLI itself, which opens the browser; the stand-in signs the user in.
+mock.module('../../src/main/process', () => ({
+  spawnProcess: (_path: string, args: string[]) => {
+    signIns.push(args)
+    saysSignedOut.delete('claude')
+    const child = new EventEmitter() as EventEmitter & { pid: number; exitCode: number | null }
+    child.pid = 1
+    child.exitCode = null
+    setTimeout(() => {
+      child.exitCode = 0
+      child.emit('exit', 0)
+    }, 2)
+    return child
+  },
+  killProcessGroup: () => undefined,
+  // Imported along the way (tailscale.ts), never run here.
+  execFile: () => {
+    throw new Error('Not run in this test')
+  },
+  execFileSync: () => {
+    throw new Error('Not run in this test')
   },
 }))
 mock.module('../../src/main/agent-binaries', () => ({
@@ -127,6 +179,9 @@ beforeEach(() => {
   started.length = 0
   gone.clear()
   signedOut.clear()
+  saysSignedOut.clear()
+  signIns.length = 0
+  tracked.length = 0
   lists.clear()
   checks.most = 0
   scanning = Promise.resolve()
@@ -415,4 +470,41 @@ test('a too-old Codex the user updates is used on their return to Gui, or on Che
   codexTooOld = false
   await store.checkAll()
   expect(statusOf('codex')).toBe('ready')
+})
+
+// Claude's adapter starts a session when Claude Code isn't signed in, and only the first prompt
+// failed: the check said Ready, and a new user's first message was what found out. The check
+// now asks the session (AgentSession.signInRequired), so the chat's setup step asks first.
+
+test('Claude Code that starts signed out reads Not signed in, with its sign-in, not Ready', async () => {
+  setPrefs({ disabledAgents: [] })
+  saysSignedOut.add('claude')
+  store = new AgentHealthStore()
+  await store.checkOnLaunch('claude')
+  const claude = store.list().find((agent) => agent.id === 'claude')
+  expect(claude?.status).toBe('signed-out')
+  expect(claude?.signIn).toEqual({
+    methodId: 'claude-ai-login',
+    label: 'Sign in with Claude Subscription',
+  })
+  expect(claude?.models).toBeNull()
+  // Nothing worked yet: not counted as connected, and counted as signed out.
+  expect(tracked.some(({ event }) => event === 'agent_connected')).toBe(false)
+  expect(
+    tracked.some(
+      ({ event, props }) =>
+        event === 'agent_unavailable' && (props as { reason: string }).reason === 'signed_out',
+    ),
+  ).toBe(true)
+})
+
+test('setting it up from there runs its sign-in, then it’s ready and counted as connected', async () => {
+  setPrefs({ disabledAgents: [] })
+  saysSignedOut.add('claude')
+  store = new AgentHealthStore()
+  await store.checkOnLaunch('claude')
+  await store.connect('claude')
+  expect(signIns).toEqual([['auth', 'login', '--claudeai']])
+  expect(statusOf('claude')).toBe('ready')
+  expect(tracked).toContainEqual({ event: 'agent_connected', props: { agent: 'claude' } })
 })

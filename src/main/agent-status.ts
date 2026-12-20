@@ -35,6 +35,12 @@ import { getShellEnv } from './shell-env'
 import { runInTerminal } from './terminal'
 
 const CHECK_TIMEOUT_MS = 45_000
+/**
+ * How long a check waits, once the session is up, for the agent to say whether it's signed in
+ * (AgentSession.signInRequired). Claude's adapter reads its CLI's login as it starts and gives
+ * up after 5 seconds; its answer is usually in before the session is.
+ */
+const AUTH_REPORT_MS = 5_000
 /** For the check's switch to the user's provider: listing it is a nicety, not the check. */
 const PROVIDER_TIMEOUT_MS = 10_000
 /** Browser sign-in waits on the user. */
@@ -584,6 +590,10 @@ export class AgentHealthStore extends EventEmitter<{ change: [health: AgentHealt
         authenticate ? SIGN_IN_TIMEOUT_MS : CHECK_TIMEOUT_MS,
         authenticate ? 'Sign-in timed out.' : "The agent didn't respond. Try again.",
       )
+      // Claude Code starts a session signed out all the same: without this, the user's first
+      // message would be what finds out.
+      const signIn = await session.signInRequired(AUTH_REPORT_MS)
+      if (signIn) throw signIn
       this.methods.delete(id)
       await this.listSavedProvider(session, info.models)
       // So the chat can offer the agent's models before its own session starts.

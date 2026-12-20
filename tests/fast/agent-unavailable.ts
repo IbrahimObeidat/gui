@@ -53,6 +53,9 @@ mock.module('../../src/main/agent', () => ({
       if (fail) throw fail()
       return { models: null }
     }
+    async signInRequired() {
+      return null
+    }
     dispose() {}
   },
 }))
