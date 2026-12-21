@@ -45,6 +45,14 @@ describe('setup and start-watch performance helpers', () => {
     const second = await fileStamp(lock)
     expect(second).not.toBe(first)
 
+    // Same-length rapid overwrites (e.g. within one Windows NTFS clock tick) must not hit stale cache.
+    const envFile = join(dir, '.env')
+    await writeFile(envFile, 'A=1')
+    const envFirst = await fileStamp(envFile)
+    await writeFile(envFile, 'A=2')
+    const envSecond = await fileStamp(envFile)
+    expect(envSecond).not.toBe(envFirst)
+
     await rm(lock)
     expect(await fileStamp(lock)).toBe('')
   })

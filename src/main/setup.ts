@@ -107,6 +107,12 @@ const DEPENDENCY_FIELDS = [
 const MAX_HASHED_FILE = 64 * 1024 * 1024
 /** Bounded cache of lockfile/config content hashes, validated by stat metadata on each call. */
 const FILE_STAMP_CACHE_MAX = 256
+/**
+ * Never trust a stat-only cache hit on a file touched within this window: on Windows NTFS
+ * (~15.6 ms clock tick) and coarse filesystems, an in-place same-length overwrite can keep
+ * identical size, inode, mtimeNs, and ctimeNs.
+ */
+const FILE_STAMP_RACY_NS = 2_000_000_000n
 const fileStampCache = new Map<
   string,
   { size: bigint; mtimeNs: bigint; ctimeNs: bigint; ino: bigint; stamp: string }
@@ -213,8 +219,12 @@ export async function fileStamp(path: string): Promise<string> {
       fileStampCache.delete(path)
       return `${info.size}:${info.mtimeMs}`
     }
+    const nowNs = BigInt(Date.now()) * 1_000_000n
+    const settled =
+      nowNs - info.mtimeNs >= FILE_STAMP_RACY_NS && nowNs - info.ctimeNs >= FILE_STAMP_RACY_NS
     const cached = fileStampCache.get(path)
     if (
+      settled &&
       cached &&
       cached.size === info.size &&
       cached.mtimeNs === info.mtimeNs &&
@@ -229,16 +239,18 @@ export async function fileStamp(path: string): Promise<string> {
       .update(await readFile(path))
       .digest('hex')
     fileStampCache.delete(path)
-    fileStampCache.set(path, {
-      size: info.size,
-      mtimeNs: info.mtimeNs,
-      ctimeNs: info.ctimeNs,
-      ino: info.ino,
-      stamp,
-    })
-    if (fileStampCache.size > FILE_STAMP_CACHE_MAX) {
-      const oldest = fileStampCache.keys().next().value
-      if (oldest !== undefined) fileStampCache.delete(oldest)
+    if (settled) {
+      fileStampCache.set(path, {
+        size: info.size,
+        mtimeNs: info.mtimeNs,
+        ctimeNs: info.ctimeNs,
+        ino: info.ino,
+        stamp,
+      })
+      if (fileStampCache.size > FILE_STAMP_CACHE_MAX) {
+        const oldest = fileStampCache.keys().next().value
+        if (oldest !== undefined) fileStampCache.delete(oldest)
+      }
     }
     return stamp
   } catch {
