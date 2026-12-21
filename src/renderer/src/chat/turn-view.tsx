@@ -145,7 +145,7 @@ function AgentTurn({ turn, showRedo }: { turn: Turn; showRedo: boolean }) {
   const resumable = useChat((s) => s.meta?.resumeTurnId === turn.id) && !turn.reverted
   return (
     <TurnPresentationScope id={turn.id}>
-      <article className="flex flex-col gap-3">
+      <article className="group/turn relative flex flex-col gap-3">
         {/* Who said what, for a screen reader; its heading keys step from message to message. */}
         <Row rowKey={`${turn.id}:user`}>
           <h3 className="sr-only">You</h3>
@@ -230,43 +230,62 @@ function AgentTurn({ turn, showRedo }: { turn: Turn; showRedo: boolean }) {
             </Row>
           )}
         </div>
-        {!running && replyText(turn.items) && (
-          <Row rowKey={`${turn.id}:copy`}>
-            <CopyReply turnId={turn.id} />
-          </Row>
-        )}
         {!running && (
           <Row rowKey={end}>
             <Result turn={turn} showRedo={showRedo} />
           </Row>
         )}
+        {!running && replyText(turn.items) && <CopyReply turnId={turn.id} />}
       </article>
     </TurnPresentationScope>
   )
 }
 
 /**
- * Copy under a finished reply: what the agent wrote, as Markdown, without its steps. Main puts it
- * on the clipboard (`copyReply`); the icon reads Copied for a moment.
+ * Copy tucked into the existing gap below a finished turn (`TURN_GAP`), revealed on hover or
+ * focus so it adds no height to the transcript. Main puts the agent's Markdown reply on the
+ * clipboard (`copyReply`), and the button shows Copied inline for a moment.
  */
 function CopyReply({ turnId }: { turnId: string }) {
-  const [copied, setCopied] = useState(false)
+  const [copyCount, setCopyCount] = useState(0)
+  const copied = copyCount > 0
   useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1500)
+    if (!copyCount) return
+    const timer = setTimeout(() => setCopyCount(0), 1500)
     return () => clearTimeout(timer)
-  }, [copied])
+  }, [copyCount])
   return (
-    <IconButton
-      size="xs"
-      icon={copied ? Check : Copy}
-      label="Copy reply"
-      title={copied ? 'Copied' : undefined}
-      className="-my-1 self-start"
-      onClick={() => {
-        void gui.copyReply(turnId).then(() => setCopied(true))
-      }}
-    />
+    <div
+      className={cn(
+        // Spans the turn inside the 24px gap below it so gliding down-left from the reply or
+        // Result card stays within `group/turn` without dropping hover.
+        'pointer-events-none absolute inset-x-0 top-full z-sticky flex pt-0.5 opacity-0 transition-opacity group-hover/turn:pointer-events-auto group-hover/turn:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100',
+        copied && 'pointer-events-auto opacity-100',
+      )}
+    >
+      <button
+        type="button"
+        aria-label="Copy reply"
+        title={copied ? 'Copied' : 'Copy reply'}
+        className={cn(
+          'no-drag -ml-0.75 inline-flex h-5 items-center justify-center gap-1 rounded-sm font-medium text-caption transition-[color,background-color,opacity,transform] motion-safe:active:scale-[0.97]',
+          PRESS,
+          copied ? 'bg-fill pr-1.5 pl-1 text-fg' : 'w-5 text-subtle hover:bg-hover hover:text-fg',
+        )}
+        onClick={() => {
+          void gui.copyReply(turnId).then(() => setCopyCount((n) => n + 1))
+        }}
+      >
+        {copied ? (
+          <>
+            <Check className="pointer-events-none size-3 shrink-0" aria-hidden="true" />
+            <span>Copied</span>
+          </>
+        ) : (
+          <Copy className="pointer-events-none size-3.5 shrink-0" aria-hidden="true" />
+        )}
+      </button>
+    </div>
   )
 }
 

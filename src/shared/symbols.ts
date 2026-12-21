@@ -20,7 +20,7 @@ export const SYMBOLS = {
   CircleSlash: 'nosign',
   CircleUser: 'person.crop.circle',
   Clock: 'clock',
-  Copy: 'doc.on.doc',
+  Copy: 'square.on.square',
   Crop: 'crop',
   Ellipsis: 'ellipsis',
   ExternalLink: 'arrow.up.right',
