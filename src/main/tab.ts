@@ -225,12 +225,14 @@ import {
   cropScreen,
   frameError,
   inCanvas,
+  isAllowedPreviewFrameUrl,
   needsNode,
   originOf,
   previewFrame,
+  resolveBoardFrameFile,
+  resolveEditableSource,
   screenshotName,
   shownTools,
-  sourceInProject,
 } from './tab-helpers'
 import type { TabHost, TabState } from './tab-host'
 import { Terminals } from './terminals'
@@ -1329,17 +1331,16 @@ export class ProjectTab implements ChatPanelOwner {
       if (!current()) return
       file = await claimHistoryFile(root)
       if (!resources.claim(file) || !current()) return
-      const [{ project, apps, choosing }, saved] = await Promise.all([
+      const [{ project, apps, choosing }, saved, branch] = await Promise.all([
         resolveProject(root, getPrefs().apps[root] ?? null),
         loadHistory(file),
+        branchStatus(root),
       ])
       // Several apps and none picked yet: nothing runs until the user chooses one.
       const setup = await detectSetup(project, choosing ? apps : null)
       if (!current()) return
 
       if (!(await this.attachChat(root, file, saved, resources, current, null, holdChat))) return
-      const branch = await branchStatus(root)
-      if (!current()) return
 
       // The agent, checkpoints and history stay at the root; only the dev server moves into the app.
       const devServer = new DevServer(appRoot(project))
@@ -1362,10 +1363,10 @@ export class ProjectTab implements ChatPanelOwner {
 
       if (!project.devCommand && !choosing) this.watchForApp(project.root)
 
+      void this.setUpAndStart()
       const recent = await withChats(await addRecent({ root, name: project.name }))
       if (!current()) return
       this.host.shareRecent(recent)
-      void this.setUpAndStart()
     } catch (error) {
       // A failed setup must not leave a hidden chat or server running. A superseded
       // opening disposes only its own lifetime, never the replacement project's UI.
@@ -3630,12 +3631,22 @@ export class ProjectTab implements ChatPanelOwner {
       }
     })
     wc.on('will-redirect', (event, url, _isInPlace, isMainFrame) => {
-      if (!isMainFrame) return
+      if (!isMainFrame) {
+        if (!isAllowedPreviewFrameUrl(url, this.remoteOrigin)) event.preventDefault()
+        return
+      }
       if (!/^(https?|about):/i.test(url)) {
         event.preventDefault()
         return
       }
       if (this.remoteOrigin && url !== 'about:blank' && !this.isAllowedPreviewUrl(url)) {
+        event.preventDefault()
+      }
+    })
+    wc.on('will-frame-navigate', (event) => {
+      // Main-frame navigations are governed by `will-navigate` above.
+      if (event.isMainFrame) return
+      if (!isAllowedPreviewFrameUrl(event.url, this.remoteOrigin)) {
         event.preventDefault()
       }
     })
@@ -4357,8 +4368,11 @@ export class ProjectTab implements ChatPanelOwner {
       if (chat !== this.resources.chat) return
       const board = this.resources.board
       const file = board?.openId
-        ? board.framePath(board.openId)
-        : element?.source && sourceInProject(project.root, element.source.file)
+        ? await resolveBoardFrameFile(board.root, board.framePath(board.openId))
+        : element?.source
+          ? await resolveEditableSource(project.root, element.source.file)
+          : null
+      if (chat !== this.resources.chat) return
       const line = board?.openId ? null : (element?.source?.line ?? null)
       // Written by Gui, it's a turn of its own in the chat, with Undo. During a turn, the
       // change would be the agent's to undo; it waits its turn instead.
