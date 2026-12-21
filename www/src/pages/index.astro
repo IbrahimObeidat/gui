@@ -1,6 +1,16 @@
 ---
 import canvas from '../assets/canvas.png'
 import canvasDark from '../assets/canvas-dark.png'
+import designMeasureDark from '../assets/features/design-measure-dark.png'
+import designMeasureLight from '../assets/features/design-measure-light.png'
+import designNotesDark from '../assets/features/design-notes-dark.png'
+import designNotesLight from '../assets/features/design-notes-light.png'
+import rulersDark from '../assets/features/rulers-dark.png'
+import rulersLight from '../assets/features/rulers-light.png'
+import tailscaleDark from '../assets/features/tailscale-dark.png'
+import tailscaleLight from '../assets/features/tailscale-light.png'
+import terminalDark from '../assets/features/terminal-dark.png'
+import terminalLight from '../assets/features/terminal-light.png'
 import heroCloseDiffDark from '../assets/hero/hero-close-diff-dark.png'
 import heroCloseDiffLight from '../assets/hero/hero-close-diff-light.png'
 import heroCloseDockedDark from '../assets/hero/hero-close-docked-dark.png'
@@ -107,7 +117,7 @@ const questions = [
   },
   {
     q: 'Which computer do I need?',
-    a: 'A Mac with Apple silicon (M1 or later) and macOS 13 or later, or a Linux computer (x86_64 or arm64). Recordings with your voice need macOS 26 or later.',
+    a: 'A Mac with Apple silicon (M1 or later) and macOS 13 or later, a Windows 10 or 11 (x64) computer, or a Linux computer (x86_64 or arm64). Recordings with your voice need macOS 26 or later.',
   },
 ]
 
@@ -188,6 +198,7 @@ const heroSlides: readonly HeroSlide[] = [
 ]
 
 const wide = '(min-width: 72rem) 68rem, calc(100vw - 3rem)'
+const narrow = '(min-width: 48rem) 38rem, calc(100vw - 3rem)'
 ---
 
 <Base title={title} description={description} path="/" structuredData={structuredData}>
@@ -279,6 +290,38 @@ const wide = '(min-width: 72rem) 68rem, calc(100vw - 3rem)'
   </section>
 
   <section>
+    <h2>Point at an element. Write a note. Measure the space.</h2>
+    <p>
+      Click an element, or drag around an area, to select it. Each selection becomes a numbered
+      marker in your message. Click a picked badge to add a note to that element. Hold Option or
+      Alt as you point at another element to measure the space between them. Double-click text
+      to change it in place.
+    </p>
+  </section>
+
+  <figure class="wide">
+    <Shot
+      light={designNotesLight}
+      dark={designNotesDark}
+      widths={[960, 1440, 2176]}
+      sizes={wide}
+      alt="Gui in Design mode, showing the headline and Download button picked with numbered badges. A saved note on the headline reads “Make this semi-bold”, and a note box on the button reads “Give this button more room”."
+    />
+    <figcaption>Add a note to a picked element. The note stays with the pick in your message.</figcaption>
+  </figure>
+
+  <figure class="narrow">
+    <Shot
+      light={designMeasureLight}
+      dark={designMeasureDark}
+      widths={[720, 1440]}
+      sizes={narrow}
+      alt="Gui in Design mode with the brand row picked. Holding Option while pointing at the headline shows a spacing line and the value 48 between them."
+    />
+    <figcaption>Hold Option or Alt to measure the space to the last picked element.</figcaption>
+  </figure>
+
+  <section>
     <h2>Compare versions</h2>
     <p>Ask for 10 versions. Look at each one in your app. Keep one.</p>
   </section>
@@ -310,6 +353,27 @@ const wide = '(min-width: 72rem) 68rem, calc(100vw - 3rem)'
       alt="Gui showing the Shape FS website inside a live iPhone simulator preview beside the docked Claude Code sidebar."
     />
     <figcaption>Web apps and Expo apps run in a live iPhone simulator beside the chat, with no extra window.</figcaption>
+  </figure>
+
+  <section>
+    <h2>Every screen size, with rulers and guides</h2>
+    <p>
+      Show your app at Desktop, Laptop, Tablet, or Mobile. The sizes are exact: Laptop is
+      1440 × 900, Tablet is 820 × 1180, and Mobile is 390 × 844. Turn on rulers in the toolbar
+      and drag guides out of them. The agent knows the size you look at and gets your guides
+      with each message, so it can check alignment.
+    </p>
+  </section>
+
+  <figure class="wide">
+    <Shot
+      light={rulersLight}
+      dark={rulersDark}
+      widths={[960, 1440, 2176]}
+      sizes={wide}
+      alt="Gui with rulers along the top and left of the preview and three guides on the site’s content margins and headline."
+    />
+    <figcaption>Rulers measure in CSS pixels. Guides stay with the page when it scrolls.</figcaption>
   </figure>
 
   <section>
@@ -363,8 +427,10 @@ const wide = '(min-width: 72rem) 68rem, calc(100vw - 3rem)'
     </p>
     <p>
       Move, resize, and compare the frames, and put related frames in a section. Export frames as
-      PNG files, or make a frame into a Vite project. The agent can also make a screenshot of a
-      different website, for example “make it feel like linear.app”, and use it as a reference.
+      PNG files at 1×, 2×, or 3×, or as PDF. Make a frame into a Vite project. You can keep a
+      canvas in a git repository: Gui can commit its folder after each turn. The agent can also
+      make a screenshot of a different website, for example “make it feel like linear.app”, and
+      use it as a reference.
     </p>
   </section>
 
@@ -409,6 +475,27 @@ const wide = '(min-width: 72rem) 68rem, calc(100vw - 3rem)'
   </div>
 
   <section>
+    <h2>Your dev server, logs, and terminal</h2>
+    <p>
+      The dot in the address bar shows the dev server’s status. Click it to restart or stop the
+      server, show its logs, or open your app in your browser. Errors from the page and the build
+      show above the chat, with a Fix button. Press ⌘J (Ctrl+J on Windows and Linux) for the
+      drawer: the dev server’s logs and your own shell, in the project folder.
+    </p>
+  </section>
+
+  <figure class="wide">
+    <Shot
+      light={terminalLight}
+      dark={terminalDark}
+      widths={[960, 1440, 2176]}
+      sizes={wide}
+      alt="Gui with the terminal drawer open under the preview. The Dev server and Terminal tabs are shown, and the terminal has run git status and ls src/pages in the project folder."
+    />
+    <figcaption>The drawer shows the dev server’s logs and your terminal.</figcaption>
+  </figure>
+
+  <section>
     <h2>Bring your own agent</h2>
     <p>
       Gui does not include an AI model, and it does not lock you in to one agent. Gui uses the
@@ -426,7 +513,8 @@ const wide = '(min-width: 72rem) 68rem, calc(100vw - 3rem)'
       >. To change the agent, select a different agent in the chat header.
     </p>
     <p>
-      Or stay in your terminal. Claude Code, Codex and Cursor can use Gui’s preview and canvases.{' '}
+      Or stay in your terminal. Claude Code, Codex, Cursor, and T3 Code running outside Gui can
+      use its preview and canvases.{' '}
       <a href="/docs#other-agents">Set up other agents</a>.
     </p>
   </section>
@@ -437,6 +525,27 @@ const wide = '(min-width: 72rem) 68rem, calc(100vw - 3rem)'
       label="A terminal session running Claude Code. The user typed: make this bigger. Claude Code called gui_selection and received 1 Heading, Hero.tsx line 12, then edited Hero.tsx."
     />
     <figcaption>Select an element in Gui, then tell your terminal agent what to change.</figcaption>
+  </figure>
+
+  <section>
+    <h2>Other agents, on this computer or your tailnet</h2>
+    <p>
+      Turn on <strong>Settings → Connect → Other agents → Let other agents use Gui</strong>, then
+      copy the setup for your agent. Turn on <strong>Allow over Tailscale</strong> to let an agent
+      on another computer on your tailnet use Gui too. Gui gives the agent your Design-mode picks
+      and notes, and you can make a new token at any time.
+    </p>
+  </section>
+
+  <figure class="wide">
+    <Shot
+      light={tailscaleLight}
+      dark={tailscaleDark}
+      widths={[960, 1440, 2176]}
+      sizes={wide}
+      alt="Gui Settings on the Connect tab, with Other agents switched on, Allow over Tailscale switched on, and a live tailnet address with setup commands for Claude Code, Codex, Cursor, and T3 Code."
+    />
+    <figcaption>Let an agent on your computer or your tailnet use Gui’s preview and picks.</figcaption>
   </figure>
 
   <section>

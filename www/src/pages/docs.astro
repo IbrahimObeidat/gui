@@ -76,7 +76,10 @@ const shortcuts = [
 
   <h2 id="start">What you need</h2>
   <ul>
-    <li>A Mac with Apple silicon (M1 or later) and macOS 13 or later, or a Linux computer (x86_64 or arm64).</li>
+    <li>
+      A Mac with Apple silicon (M1 or later) and macOS 13 or later, a Windows 10 or 11 (x64)
+      computer, or a Linux computer (x86_64 or arm64).
+    </li>
     <li>A Gui account. Sign in with Google, GitHub, or a code sent to your email. Gui is free.</li>
     <li>
       A coding agent, for example Claude Code or Codex. Gui does not include an AI model. It uses
@@ -84,11 +87,12 @@ const shortcuts = [
     </li>
   </ul>
   <p>
-    <a href="/download">Download Gui</a>, open Gui.dmg, and drag Gui to Applications, or run{' '}
-    <code>brew install --cask brijr/gui/gui</code> if you use Homebrew. When you first open it,
-    Gui shows your agents. <strong>Install</strong> gets Claude Code or Codex for you, and
-    <strong>Sign in</strong> starts the agent’s login. For a different agent, Gui opens its install
-    page, and its login runs in Terminal.
+    <a href="/download">Download Gui</a>. On a Mac, open Gui.dmg and drag Gui to Applications, or
+    run <code>brew install --cask brijr/gui/gui</code> if you use Homebrew. On Windows, open
+    Gui-setup.exe and follow the steps; Gui installs for your user and updates itself. When you
+    first open it, Gui shows your agents. <strong>Install</strong> gets Claude Code or Codex for
+    you, and <strong>Sign in</strong> starts the agent’s login. For a different agent, Gui opens
+    its install page, and its login runs in Terminal.
   </p>
   <p>
     On Linux (x86_64 or arm64), run <code>curl -fsSL https://usegui.com/install.sh | sh</code> in
@@ -121,12 +125,15 @@ const shortcuts = [
     Each project opens in its own tab, with its own preview, chat, dev server and agent. ⌘T
     opens a new tab, and ⌘1 to ⌘8 show the first eight, as in a browser; ⌘9 shows the last. Tabs in the background keep running. A tab shows when its agent is working,
     is waiting for you, or has failed. When an agent starts waiting for you and you’re not
-    looking at its chat, Gui also shows a system notification; click it to go to the card.
+    looking at its chat, Gui also shows a system notification if{' '}
+    <strong>Notify me when an agent is waiting for me</strong> is on in{' '}
+    <strong>Settings&nbsp;→ General&nbsp;→ Chat</strong>; click it to go to the card.
   </p>
   <p>
-    To open folders from Terminal, choose <strong>Gui&nbsp;→ Install 'gui' Command…</strong> once.
-    Then <code>gui</code> opens the current folder, and <code>gui path/to/app</code> opens a
-    different one.
+    To open folders from Terminal, choose <strong>Gui&nbsp;→ Install 'gui' Command…</strong> once,
+    or use <strong>Settings&nbsp;→ Connect&nbsp;→ CLI</strong>. The CLI group also installs the{' '}
+    <code>open-in-gui</code> skill for your agents. Then <code>gui</code> opens the current
+    folder, and <code>gui path/to/app</code> opens a different one.
   </p>
   <p>
     When a project is open already, the <code>gui</code> command, the Dock and{' '}
@@ -160,6 +167,11 @@ const shortcuts = [
     writes the change into your source file when it finds the same text there. When it does not,
     it asks the agent to make the change.
   </p>
+  <p>
+    Click a picked badge to add a note to that element. The note stays with the pick and goes to
+    the agent with your message. Hold Option (Alt on Windows and Linux) while you point at
+    another element to measure the space between it and the last picked element, or its parent.
+  </p>
 
   <h2 id="variations">Variations</h2>
   <p>
@@ -191,8 +203,14 @@ const shortcuts = [
   </p>
   <p>
     Gui keeps a copy of your project files before and after each change, and Undo uses these
-    copies. Gui does not change your git history. It also does not commit, push or make branches.
-    Ask your agent for that, or use the terminal. The toolbar shows the project’s current branch.
+    copies. For a project, Gui does not change your git history. It also does not commit, push or
+    make branches. Ask your agent for that, or use the terminal. The toolbar shows the project’s
+    current branch. A canvas in a git repository is different: see{' '}
+    <a href="#canvases">Canvases</a>.
+  </p>
+  <p>
+    If Gui closes while the agent is replying, the chat offers <strong>Resume</strong>, which
+    asks the agent to finish its reply.
   </p>
   <p>
     Messages that you send while the agent works wait in a queue above the message box, and run
@@ -204,8 +222,8 @@ const shortcuts = [
     reply under way, and the agent reads it at its next step. On a queued message,{' '}
     <strong>Send now</strong> does the same. To make this what ↩ does, choose{' '}
     <strong>Steer</strong> for <strong>Sending while the agent works</strong> in{' '}
-    <strong>Settings&nbsp;→ Agents</strong>. Then ⌘↩ queues. While the agent waits for you to
-    allow something, ⌘↩ allows.
+    <strong>Settings&nbsp;→ General&nbsp;→ Chat</strong>. Then ⌘↩ queues. While the agent waits
+    for you to allow something, ⌘↩ allows.
   </p>
   <p>
     <strong>Auto</strong> and <strong>Ask</strong> set what the agent can do without you. The
@@ -324,7 +342,8 @@ const shortcuts = [
   <p>
     The agent can also play an animation in your app and watch it by itself. It gets frames from
     the motion on one image and a list of the animations that ran. It can slow animations down,
-    or turn on reduced motion to check that version.
+    or turn on reduced motion to check that version. It can also make screenshots in light and
+    dark, and inspect CSS tokens, rendered fonts, and the contrast of text.
   </p>
   <p>
     To talk while you record, choose <strong>Record with Voice</strong> from the{' '}
@@ -374,6 +393,12 @@ const shortcuts = [
     </li>
   </ul>
   <p>
+    <strong>Export</strong> saves PNGs at 2×. The right-click menu on a frame also offers 1×, 3×,
+    and PDF. A canvas can live in a folder in a git repository: when its folder changes, the
+    chat offers <strong>Commit to git</strong>, and the canvas menu can turn on{' '}
+    <strong>Commit After Each Turn</strong>. Gui commits only the canvas folder.
+  </p>
+  <p>
     The agent can take screenshots of a website to use as a reference, for example “make it feel
     like linear.app”. When a design is ready, right-click its frame and choose{' '}
     <strong>Turn into Project…</strong> to make a Vite project from it. The project opens in a new
@@ -382,15 +407,19 @@ const shortcuts = [
 
   <h2 id="other-agents">Other agents</h2>
   <p>
-    Claude Code, Codex or Cursor running outside Gui can use its canvas and preview too. Turn on{' '}
-    <strong>Settings&nbsp;→ Agents&nbsp;→ Let other agents use Gui</strong>, then copy the setup
-    for your agent. For Claude Code it’s one command to run in Terminal; Codex and Cursor get the
-    lines for their config files.
+    Claude Code, Codex, Cursor, or T3 Code running outside Gui can use its canvas, preview, and
+    Design-mode picks too. Turn on{' '}
+    <strong>Settings&nbsp;→ Connect&nbsp;→ Other agents&nbsp;→ Let other agents use Gui</strong>,
+    then copy the setup for your agent. For Claude Code it’s one command to run in Terminal;
+    Codex and Cursor get the lines for their config files, and T3 Code gets an HTTP MCP server.
   </p>
   <p>
     The agent works on the project or canvas in Gui’s front window, and you watch it there. It
-    only works on this computer, while you’re signed in to Gui. The setup includes a token: keep it to
-    yourself, and click <strong>New token</strong> if it gets out.
+    works on this computer while you’re signed in to Gui. Turn on <strong>Allow over
+    Tailscale</strong> to let an agent on another computer on your tailnet connect through
+    Tailscale Serve. The setup includes a token: keep it to yourself, and click{' '}
+    <strong>New token</strong> if it gets out. You can also turn on <strong>Trust my Tailscale
+    account</strong> to let devices signed in to your tailnet use Gui without a token.
   </p>
   <p>
     With nothing open, the agent can open one of your recent projects or canvases itself. It
@@ -402,14 +431,15 @@ const shortcuts = [
   <p>
     <strong>Clone…</strong> on the start screen copies a repository to your computer. Type its name or
     address, or connect GitHub to choose from your repositories, private ones too. In{' '}
-    <strong>Settings&nbsp;→ GitHub</strong>, you can connect or disconnect GitHub and choose the
-    repositories that Gui can get. Gui uses the connection only to clone.
+    <strong>Settings&nbsp;→ Connect&nbsp;→ GitHub</strong>, you can connect or disconnect GitHub
+    and choose the repositories that Gui can get. Gui uses the connection only to clone.
   </p>
 
   <h2 id="shortcuts">Keyboard shortcuts</h2>
   <p>
     <strong>Help&nbsp;→ Keyboard Shortcuts</strong> (⌘/) shows all of them, and each button shows its
-    shortcut in its tooltip. These are the ones you use most:
+    shortcut in its tooltip. On Windows and Linux, Ctrl replaces ⌘ and Alt replaces ⌥. These are
+    the ones you use most:
   </p>
   <table class="keys">
     <tbody>
@@ -427,10 +457,10 @@ const shortcuts = [
   <h2 id="data">Your data</h2>
   <p>
     Your projects stay on your computer. Gui keeps your chats, the copies for Undo, recordings and
-    canvases in <code>~/Library/Application Support/Gui</code> on a Mac and in
-    <code>~/.config/Gui</code> on Linux. Gui does not send your code,
-    files, chats or screenshots to us. Your agent sends your prompts and code to the company that
-    makes it, under that company’s terms.
+    canvases in <code>~/Library/Application Support/Gui</code> on a Mac,{' '}
+    <code>%APPDATA%\Gui</code> on Windows, and <code>~/.config/Gui</code> on Linux. Gui does not
+    send your code, files, chats or screenshots to us. Your agent sends your prompts and code to
+    the company that makes it, under that company’s terms.
   </p>
   <p>
     When Gui has an error, it sends us a crash report without your code or files. Gui also counts
