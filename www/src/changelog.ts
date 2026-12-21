@@ -19,7 +19,7 @@ export const releases: Release[] = [
       'Add your own preview sizes from Custom Size… in the viewport menu or a canvas’s Frame menu, and remove them in Settings → General → Preview sizes.',
       'Design mode now picks through empty pointer-events: none overlays while still picking disabled buttons and icons, and pick badges on the page keep the message box’s numbers even when an earlier pick has nothing to outline.',
       'On Linux without a keyring, you can now sign in and use Gui for as long as it stays open, and missing notification services no longer show an error dialog when a turn finishes. On Windows, Gui’s notifications clear from the notification center once you look at that chat.',
-      'Dev servers and installs now find the same tools as your terminal even when a login profile reorders or resets PATH, Claude Code prompts you to sign in before your first message when signed out, and an older Claude Code or Codex earlier on PATH no longer hides a supported copy.',
+      'Dev servers and installs now find the same tools as your terminal even when a login profile reorders or resets PATH, the preview skips websocket-only ports (like Bun’s debugger) until your web app is up, Claude Code prompts you to sign in before your first message when signed out, and an older Claude Code or Codex earlier on PATH no longer hides a supported copy.',
       'Fixed a bug that left images blank on the canvas until you opened a frame (and a race that could show a blank preview for a newly created frame), and stopped busy or just-woken pages from being reloaded as frozen.',
     ],
   },
