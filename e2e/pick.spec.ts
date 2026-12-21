@@ -7,9 +7,7 @@ import { expect, test } from './helpers/test'
 
 // Picking happens in Gui's overlay over the preview (main/picker.ts): a click picks an element,
 // a drag an area, each after what's picked, and picking goes on; the wheel scrolls the page
-// underneath. Each pick is a numbered marker in the message box (store.ts `syncPicks`), and
-// opens its comment field on the page (comments.spec.ts); these close it with Esc and write in
-// the message box.
+// underneath. Each pick is a numbered marker in the message box (store.ts `syncPicks`).
 
 const AGENT: AgentId = `${CUSTOM_AGENT_PREFIX}Picks`
 
@@ -99,32 +97,25 @@ const keyboardAt = (session: GuiSession) =>
   })
 
 /**
- * The comment field a pick opened has the keyboard (the system's, when the window has it, and
- * the page's); Esc closes it and keeps the pick.
+ * Types `text` as keys to whatever has the keyboard, as the user's typing would go. A hidden
+ * window never has the system's keyboard (nothing is focused then): the keys go to the chat
+ * page, whose message box must have the page's focus.
  */
-async function closeField(session: GuiSession) {
-  const field = (await session.pickPage()).locator('[data-pick-note-input]')
-  await expect(field).toBeFocused()
-  const at = await keyboardAt(session)
-  if (at !== null) expect(at).toBe('pick')
-  await field.press('Escape')
-  await expect(field).toHaveCount(0)
+async function typeToFocused(session: GuiSession, text: string) {
+  const sent = await session.app.evaluate(({ webContents }, keys) => {
+    const focused = webContents.getFocusedWebContents()
+    if (!focused) return false
+    for (const key of keys) focused.sendInputEvent({ type: 'char', keyCode: key })
+    return true
+  }, text)
+  if (!sent) await session.chat.keyboard.type(text)
 }
 
-/**
- * Types `text` at the end of the message box, after its markers, as after a click there. Into
- * the chat page: a hidden window never has the system's keyboard.
- */
-async function typeInBox(session: GuiSession, text: string) {
-  await session.chat.locator('[data-composer]').evaluate(async (box) => {
-    const paragraph = box.querySelector('p:last-of-type') ?? box
-    const end = paragraph.childNodes.length
-    ;(box as HTMLElement).focus()
-    getSelection()?.setBaseAndExtent(paragraph, end, paragraph, end)
-    // The editor reads the caret a frame on.
-    await new Promise((settled) => requestAnimationFrame(() => setTimeout(settled, 50)))
-  })
-  await session.chat.keyboard.type(text)
+/** The keyboard went to the chat: the system's, when the window has it, and the page's. */
+async function keyboardInChat(session: GuiSession) {
+  await expect(session.chat.locator('[data-composer]')).toBeFocused()
+  const at = await keyboardAt(session)
+  if (at !== null) expect(at).toBe('chat')
 }
 
 /**
@@ -168,9 +159,7 @@ test('each click picks and picking goes on; a picked element clicked again drops
   await session.waitForPreview()
   const overlay = await session.pickPage()
 
-  // Click after click: each joins the selection, numbered in the overlay, still picking. The
-  // heading's comment field opens below it, over the button; with nothing in it, it lets the
-  // click through.
+  // Click after click: each joins the selection, numbered in the overlay, still picking.
   const heading = await session.pickElement('h1')
   expect(heading.tag).toBe('h1')
   expect(await selecting(session)).toBe(true)
@@ -208,7 +197,7 @@ test('each click picks and picking goes on; a picked element clicked again drops
   await expect(markers(session)).toHaveCount(0)
 })
 
-test('picks are markers in the message box: words typed there go with them, and the agent gets them in order', async ({
+test('picks are markers in the message box: typing goes there, and the agent gets them in order', async ({
   launch,
 }) => {
   const session = await launch({ fixture: 'vite' })
@@ -217,23 +206,23 @@ test('picks are markers in the message box: words typed there go with them, and 
   const overlay = await session.pickPage()
   const shots = process.env.GUI_E2E_PICK_SHOTS
 
-  // Picking with nothing picked, the floating chat is its bubble. A click picks the heading,
-  // and picking goes on. Its marker is in the message box, the keyboard in its comment field
-  // on the page; with that closed, words written after the marker go with it.
+  // Picking with nothing picked, the floating chat is its bubble. A click picks the heading;
+  // the keyboard goes to the message box, the caret after its marker, and picking goes on.
+  // Typed keys go to whatever has the keyboard, as a hand's do.
   await session.startPicking()
   await expect(session.chat.getByRole('button', { name: 'Show chat' })).toBeVisible()
   await session.overlayGesture(centerOf(await session.viewBox('h1')))
   await expect(markers(session)).toHaveText(['1Heading'])
-  await closeField(session)
-  await typeInBox(session, 'make this shorter ')
+  await keyboardInChat(session)
+  await typeToFocused(session, 'make this shorter ')
   expect(await written(session)).toBe('1Heading make this shorter')
   expect(await selecting(session)).toBe(true)
 
-  // A second click, on the button: a pick too, its marker after the words.
+  // A second click, on the button, soon after: a pick too, not a double-click.
   await session.overlayGesture(centerOf(await session.viewBox('button.counter')))
   await expect(markers(session)).toHaveText(['1Heading', '2Button'])
-  await closeField(session)
-  await typeInBox(session, 'make it blue')
+  await keyboardInChat(session)
+  await typeToFocused(session, 'make it blue')
   expect(await written(session)).toBe('1Heading make this shorter 2Button make it blue')
   await expect(overlay.locator('[data-pick-badge]')).toHaveText(['1', '2'])
   if (shots) {
@@ -362,8 +351,6 @@ test('dragging picks an area as a screenshot, and the agent gets every pick', as
   const clicked = await session.pickAt(inButton, { to: { x: inButton.x + 3, y: inButton.y + 2 } })
   expect(isRegion(clicked)).toBe(false)
   expect(await selection(session)).toHaveLength(2)
-  // Esc closes the button's comment field; Esc again ends picking.
-  await closeField(session)
   await (await session.pickPage()).keyboard.press('Escape')
   await waitFor(async () => !(await selecting(session)), 'picking to end')
 
@@ -639,8 +626,7 @@ test('holding Option in design mode shows spacing redlines to parent and picked 
   await overlay.keyboard.up('Alt')
   await expect(overlay.locator('[data-measure-overlay]')).toHaveCount(0)
 
-  // Once Box A is picked, Option-hovering Box B measures the 24px gap between them. Box A's
-  // comment field opens beside it, over Box B; with nothing in it, the pointer goes through.
+  // Once Box A is picked, Option-hovering Box B measures the 24px gap between them.
   await session.overlayGesture(centerOf(boxA))
   await waitFor(async () => (await selection(session)).length === 1, 'box A picked')
   await session.overlayPointer(centerOf(boxB))
@@ -653,19 +639,17 @@ test('holding Option in design mode shows spacing redlines to parent and picked 
 /** Lets the stand-in's held turn (a prompt with HOLD) finish. */
 const release = (session: GuiSession) => writeFileSync(join(session.fixture.base, 'release'), 'go')
 
-/**
- * Picks `selector` with a click on the page, closes its comment field, and types `text` after
- * the markers in the message box.
- */
+/** Picks `selector` with a click on the page, then types `text` as the user would. */
 async function pickAndType(session: GuiSession, selector: string, count: number, text: string) {
   await session.overlayGesture(centerOf(await session.viewBox(selector)))
   await expect(markers(session)).toHaveCount(count)
-  await closeField(session)
-  await typeInBox(session, text)
+  await keyboardInChat(session)
+  await typeToFocused(session, text)
 }
 
-/** Enter in the message box. */
+/** Enter in the message box, which has the keyboard after a pick. */
 async function pressEnter(session: GuiSession) {
+  await keyboardInChat(session)
   await session.chat.locator('[data-composer]').press('Enter')
 }
 

@@ -654,9 +654,6 @@ export class ProjectTab implements ChatPanelOwner {
   /** Picked on the phone since selecting started, and whether one is being read */
   private readonly phonePicked = new Set<string>()
   private phonePickBusy = false
-  /** The phone's new pick whose field opens (`PhonePicks.prompt`) */
-  private phonePrompt: { id: string; seq: number } | null = null
-  private phonePromptSeq = 0
   /** Ends what's being found on the phone, once selecting ends. */
   private phonePicking = new AbortController()
   /**
@@ -2797,7 +2794,6 @@ export class ProjectTab implements ChatPanelOwner {
     this.phonePicking.abort()
     this.phonePicking = new AbortController()
     this.phonePicked.clear()
-    this.phonePrompt = null
     this.shownSelection = []
     this.pickedNodes.clear()
     this.droppedPicks.clear()
@@ -3897,15 +3893,24 @@ export class ProjectTab implements ChatPanelOwner {
   }
 
   /**
-   * A comment typed at the page in Design mode: `text` goes into this tab's chat as a message,
+   * A comment from Voice mode at the page: `text` goes into this tab's chat as a message,
    * with everything picked (each with its note), as the chat's box would send it
    * (ChatController.sendComment). `other` (⌘↩) does the other of queue or steer; `spoken`: it
    * was said aloud. False when the chat didn't take it: a remote tab, whose picks are for
-   * outside agents, or Design mode is off, as it is once the opening it was typed in closes.
+   * outside agents, or Voice mode / Design mode is off, as it is once the opening it was
+   * started in closes.
    */
   sendPageComment(text: string, { other = false, spoken = false }: PageCommentOptions): boolean {
     const chat = this.resources.chat
-    if (this.disposed || this.state.remote || !chat || !this.state.preview.selecting) return false
+    if (
+      this.disposed ||
+      this.state.remote ||
+      !chat ||
+      !this.state.preview.selecting ||
+      !this.state.preview.voice
+    ) {
+      return false
+    }
     if (!text.trim()) return false
     // The field's words are the message: a note its pick held goes in their place, so the
     // agent doesn't read them twice.
@@ -4729,20 +4734,18 @@ export class ProjectTab implements ChatPanelOwner {
       this.cancelRehighlight()
       this.addPick(picked)
       if (!isRemote) {
-        this.panel.showAfterPick()
+        if (this.state.preview.voice && pending) this.panel.showAfterPick()
+        else this.panel.focusAfterPick()
         if (pending) this.panel.dodge(picked.rect, this.placement, this.emulation.scale)
         else if (picked.phone) {
           const { bounds, scale } = placeFrame(picked.viewport, this.previewArea())
           this.panel.dodge(picked.rect, bounds, scale)
         }
       }
-      if (pending) {
+      if (pending && (isRemote || this.state.preview.voice)) {
         this.picker.requestNote(picked.id)
-        // The phone's picks are typed: Voice mode hears the page's.
+        // The phone's picks stay in the chat box: Voice mode hears the page's.
         if (this.state.preview.voice) void this.beginVoice(picked.id, elementNode)
-      } else if (this.phonePicked.has(picked.id)) {
-        this.phonePrompt = { id: picked.id, seq: ++this.phonePromptSeq }
-        this.syncPhonePicks()
       }
     } catch (error) {
       if (isRemote || !chat || chat !== this.resources.chat || dropped()) return
@@ -4922,7 +4925,9 @@ export class ProjectTab implements ChatPanelOwner {
     })
     if (this.pendingPick) outlined.push({ ...this.pendingPick, number: selection.length + 1 })
     this.picker.setAutoNote(this.state.remote !== null)
-    this.picker.setComments(this.state.remote === null && this.resources.chat !== null)
+    this.picker.setComments(
+      this.state.preview.voice && this.state.remote === null && this.resources.chat !== null,
+    )
     this.picker.setOutlined(outlined)
     this.syncPhonePicks()
   }
@@ -4936,13 +4941,12 @@ export class ProjectTab implements ChatPanelOwner {
       const kind = isRegion(each) ? ('region' as const) : ('element' as const)
       return [{ id: each.id, number: i + 1, rect: each.rect, kind, ...(note ? { note } : {}) }]
     })
-    if (!picked.some(({ id }) => id === this.phonePrompt?.id)) this.phonePrompt = null
     const { phonePicks } = this.state.preview
     const next: PhonePicks = {
       picked,
       busy: this.phonePickBusy && this.state.preview.selecting,
-      prompt: this.phonePrompt,
-      chat: this.state.remote === null && this.resources.chat !== null,
+      prompt: null,
+      chat: false,
       feedbackListening: this.feedbackWaiters.size > 0 || this.feedbackCallback !== null,
     }
     if (JSON.stringify(next) !== JSON.stringify(phonePicks)) this.patchPreview({ phonePicks: next })
@@ -6822,14 +6826,20 @@ export class ProjectTab implements ChatPanelOwner {
     // Voice mode is Design mode with the microphone, on the web page: it ends with either.
     // Words already said go first, with what's picked, while Design mode stays on; once it's
     // off the chat takes no comment, and they're dropped.
+    const prevVoice = this.state.preview.voice
     const next = { ...this.state.preview, ...patch }
-    if (this.state.preview.voice && next.voice && (!next.selecting || next.target !== 'web')) {
+    if (prevVoice && next.voice && (!next.selecting || next.target !== 'web')) {
       this.voice.end({ sendFinished: next.selecting })
       this.voicePick = null
       patch = { ...patch, voice: false }
     }
     this.patch({ ...also, preview: { ...this.state.preview, ...patch } })
     const preview = this.state.preview
+    if (preview.voice !== prevVoice) {
+      this.picker.setComments(
+        preview.voice && this.state.remote === null && this.resources.chat !== null,
+      )
+    }
     this.resources.chat?.setCanSelect(this.canSelect)
     // The address the user typed came up, or went.
     if (preview.visible !== visible) this.sendPhoneUrl()

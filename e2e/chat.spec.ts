@@ -78,12 +78,8 @@ test('a full reload of the preview leaves the keyboard in the message box', asyn
   const session = await launch({ fixture: 'vite' })
   await session.waitForPreview()
   // Design mode stays on after the pick, as it does while you write about what you picked.
-  // The pick's comment field has the keyboard; Esc closes it and keeps the pick.
   await session.pickElement('button')
   expect((await session.state()).preview.selecting).toBe(true)
-  const field = (await session.pickPage()).locator('[data-pick-note-input]')
-  await field.press('Escape')
-  await expect(field).toHaveCount(0)
   const keyboard = () =>
     session.app.evaluate(({ BrowserWindow, webContents }) => ({
       window: BrowserWindow.getAllWindows()[0]?.isFocused() ?? false,
@@ -91,8 +87,7 @@ test('a full reload of the preview leaves the keyboard in the message box', asyn
         .getAllWebContents()
         .some((wc) => wc.getURL().endsWith('chat.html') && wc.isFocused()),
     }))
-  // The keyboard only goes anywhere in the key window; a click in the message box, after the
-  // pick's marker, gives it to the chat.
+  // The keyboard only goes anywhere in the key window; the pick gave it to the chat.
   await session.app.evaluate(({ app, BrowserWindow }) => {
     app.focus({ steal: true })
     BrowserWindow.getAllWindows()[0]?.focus()
@@ -106,13 +101,6 @@ test('a full reload of the preview leaves the keyboard in the message box', asyn
   })
   await waitFor(async () => (await keyboard()).chat, 'the chat to have the keyboard')
   const box = session.chat.getByRole('textbox')
-  await box.evaluate(async (element) => {
-    const paragraph = element.querySelector('p:last-of-type') ?? element
-    const end = paragraph.childNodes.length
-    ;(element as HTMLElement).focus()
-    getSelection()?.setBaseAndExtent(paragraph, end, paragraph, end)
-    await new Promise((settled) => requestAnimationFrame(() => setTimeout(settled, 50)))
-  })
   await expect(box).toBeFocused()
   await session.chat.keyboard.type('Make it ')
   expect(await keyboard()).toEqual({ window: true, chat: true })

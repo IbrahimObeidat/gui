@@ -22,7 +22,7 @@ import {
   rectBetween,
 } from './area'
 import { measureSpacing, type SpacingMeasurement, sameBox } from './measure'
-import { fieldHasWords, PickNoteField } from './note-field'
+import { fieldHasWords, PickNoteField, voiceFieldView } from './note-field'
 
 const within = (at: Point, rect: Rect) =>
   at.x >= rect.x && at.y >= rect.y && at.x <= rect.x + rect.width && at.y <= rect.y + rect.height
@@ -64,6 +64,8 @@ export function PickOverlay() {
   const [voice, setVoice] = useState<PickVoice | null>(null)
   const voiceRef = useRef(voice)
   voiceRef.current = voice
+  /** Pick whose Voice listening the user took over by typing, so late IPC doesn't overwrite edits */
+  const heldLocallyRef = useRef<string | null>(null)
   /**
    * Without the tab's chat, an open field with words in it keeps the page: a press elsewhere
    * only closes it, and nothing under the pointer is outlined. An empty field never stops the
@@ -107,11 +109,26 @@ export function PickOverlay() {
   useEffect(
     () =>
       gui.onPickVoice((next) => {
-        const open = next !== null && next.id === editingRef.current.id
+        const currentId = editingRef.current.id
+        const open = next !== null && next.id === currentId
         if (next?.field.state === 'closed') {
+          heldLocallyRef.current = null
           setVoice(null)
           if (open) dismissNote(false)
           return
+        }
+        // User already took over by typing: don't let late pre-hold audio or main's hold echo
+        // overwrite what they're editing.
+        if (currentId !== null && heldLocallyRef.current === currentId) {
+          if (next === null) return
+          if (
+            next.id === currentId &&
+            (next.field.state === 'listening' ||
+              next.field.state === 'sending' ||
+              next.field.state === 'held')
+          ) {
+            return
+          }
         }
         setVoice(next)
         if (open && next.field.state === 'held') setDraft(next.field.text)
@@ -153,6 +170,7 @@ export function PickOverlay() {
     const target = state.picked.find((each) => each.id === prompt.id)
     if (!target) return
     seenPromptSeq.current = prompt.seq
+    heldLocallyRef.current = null
     if (!state.chat) clicked.current = null
     hover(null)
     setEditingId(target.id)
@@ -195,6 +213,7 @@ export function PickOverlay() {
     }
     const target = state.picked.find((each) => each.id === id)
     if (!target) return
+    heldLocallyRef.current = null
     clicked.current = null
     hover(null)
     setEditingId(id)
@@ -202,12 +221,14 @@ export function PickOverlay() {
   }
 
   const saveNote = (id: string, value: string) => {
+    heldLocallyRef.current = null
     gui.setPickNoteDraft(null)
     gui.setPickNote(id, value)
     setEditingId(null)
   }
 
   const submitNote = (id: string, value: string) => {
+    heldLocallyRef.current = null
     gui.setPickNoteDraft(null)
     gui.setPickNote(id, value)
     gui.submitPickFeedback()
@@ -226,14 +247,28 @@ export function PickOverlay() {
     void gui
       .sendPageComment(value, { other, spoken })
       .then((taken) => {
-        if (taken && editingRef.current.id === id) setEditingId(null)
+        if (taken && editingRef.current.id === id) {
+          heldLocallyRef.current = null
+          setEditingId(null)
+        }
       })
       .finally(() => {
         sendingComment.current = false
       })
   }
 
+  const holdVoiceForTyping = (id: string, nextText: string) => {
+    const currentVoice = voiceRef.current?.id === id ? voiceRef.current.field : null
+    const hadWords = voiceFieldView(currentVoice, editingRef.current.draft).text.trim() !== ''
+    heldLocallyRef.current = id
+    gui.voiceComment('hold')
+    setDraft(nextText)
+    gui.setPickNoteDraft({ id, text: nextText })
+    setVoice(hadWords ? { id, field: { state: 'held', text: nextText } } : null)
+  }
+
   const dismissNote = (saveChanges: boolean) => {
+    heldLocallyRef.current = null
     gui.setPickNoteDraft(null)
     const current = editingRef.current
     if (saveChanges && current.id) {
@@ -455,6 +490,7 @@ export function PickOverlay() {
             )
           }
           onVoice={(action) => gui.voiceComment(action)}
+          onHoldType={(nextText) => holdVoiceForTyping(editingPick.id, nextText)}
           onCancel={() => dismissNote(false)}
           onRemove={() => {
             gui.setPickNoteDraft(null)

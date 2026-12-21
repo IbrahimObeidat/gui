@@ -14,8 +14,7 @@ export const releases: Release[] = [
     version: '0.1.0-alpha.43',
     date: '2026-12-20',
     changes: [
-      'In Design Mode, clicking something on the page now opens a comment field beside it. Type what should change and press Return, and the comment goes straight into the chat with what you picked; an empty field lets clicks through so you can keep picking.',
-      'New Voice mode on macOS 26 or later: turn it on with the microphone button beside Design Mode, or View → Voice Mode (⌥⌘V). Click something and say what should change. Your words appear as you speak, and when you pause the comment goes into the chat. Speech is turned into text on your Mac, and no sound is kept.',
+      'New Voice mode on macOS 26 or later: turn it on with the microphone button beside Design Mode, or View → Voice Mode (⌥⌘V). Click something and say what should change. Your words appear beside what you picked as you speak, and when you pause the comment goes into the chat — or click or start typing in the field to fix words before sending. Speech is turned into text on your Mac, and no sound is kept.',
       'Versions to choose from now show in a row right above the chat’s message box instead of floating over the page, so they never cover what you’re designing.',
       'Add your own preview sizes from Custom Size… in the viewport menu or a canvas’s Frame menu, and remove them in Settings → General → Preview sizes.',
       'Design mode now picks through empty pointer-events: none overlays while still picking disabled buttons and icons, and pick badges on the page keep the message box’s numbers even when an earlier pick has nothing to outline.',

@@ -952,19 +952,12 @@ test.describe('an Expo project', () => {
     await expect(marker).toContainText('Text')
     await expect(marker).toHaveAttribute('title', 'Text “Hello”\nCard · Card.js:3')
     await session.shot('phone-view')
-    // Picking goes on, with the pick's comment field open. A click on the pick only closes the
-    // field and keeps the pick; a click there again drops it. The app got none of it.
+    // The app got none of it, and picking goes on: a click there again drops it.
+    expect(await app.evaluate(lines)).toEqual([])
     expect((await session.state()).preview.selecting).toBe(true)
-    const field = overlay.getByRole('dialog', { name: 'Comment on selection 1' })
-    await expect(field).toBeVisible()
-    await click()
-    await expect(field).toHaveCount(0)
-    expect(await picked()).toMatchObject([{ id: view?.id }])
-    await expect(outlined).toHaveText('1')
     await click()
     await expect.poll(picked).toEqual([])
     await expect(outlined).toHaveCount(0)
-    expect(await app.evaluate(lines)).toEqual([])
 
     // A view that can't be told is picked as an area; none at all, and that's said.
     metro.found = [[{ ...text, frames: framesOf() }]]
