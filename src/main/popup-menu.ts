@@ -1141,7 +1141,10 @@ class WindowPopupMenu {
 
     let result: MenuResult = { action: 'dismiss' }
     try {
-      const payload = JSON.stringify({ items, x: Math.round(x), y: Math.round(y) })
+      const payload = JSON.stringify({ items, x: Math.round(x), y: Math.round(y) }).replace(
+        /[\u2028\u2029]/g,
+        (ch) => (ch === '\u2028' ? '\\u2028' : '\\u2029'),
+      )
       const reply = (await wc.executeJavaScript(`window.__openMenu(${payload})`)) as
         | MenuResult
         | undefined
