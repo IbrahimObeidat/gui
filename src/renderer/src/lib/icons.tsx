@@ -45,7 +45,7 @@ export function SFSymbol({
   name: SymbolName
   fallback: IconComponent
 }) {
-  const { images, settled } = useSyncExternalStore(subscribe, snapshot)
+  const { images, settled } = useSyncExternalStore(subscribe, snapshot, snapshot)
   const symbol = images[name]
   // While main answers, an empty box of the icon's size: drawing the fallback first would
   // show one icon on the first frame and swap it for another.
@@ -126,6 +126,7 @@ export const Info = icon(SYMBOLS.Info, Lucide.Info)
 export const KeyRound = icon(SYMBOLS.KeyRound, Lucide.KeyRound)
 export const Laptop = icon(SYMBOLS.Laptop, Lucide.Laptop)
 export const Maximize2 = icon(SYMBOLS.Maximize2, Lucide.Maximize2)
+export const Menu: IconComponent = Lucide.Menu
 export const MessageSquare = icon(SYMBOLS.MessageSquare, Lucide.MessageSquare)
 export const Mic = icon(SYMBOLS.Mic, Lucide.Mic)
 export const MicOff = icon(SYMBOLS.MicOff, Lucide.MicOff)
