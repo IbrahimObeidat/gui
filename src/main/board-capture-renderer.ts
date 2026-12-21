@@ -55,7 +55,10 @@ function canvasSession() {
  * The caller bounds this whole wait, including stalled images and fonts. */
 const READY_SCRIPT = `(async () => {
   const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const seen = new WeakSet();
   const waitForAssets = async (doc) => {
+    if (seen.has(doc)) return;
+    seen.add(doc);
     await paint();
     const images = [...doc.images].map(async image => {
       if (image.loading === 'lazy') image.loading = 'eager';

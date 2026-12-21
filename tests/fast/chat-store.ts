@@ -301,9 +301,56 @@ update()
 requests.shift()?.resolve({ meta, turns: [], revisions: {}, unsent: { draft: unsent.draft } })
 await new Promise((resolve) => setTimeout(resolve, 10))
 assert.equal(message().text, '')
+
+// Stopping a reply restores its prompt text into an empty composer without orphan pick/image refs,
+// never overwrites an existing draft or follow-up, and ignores turns Gui cancelled on its own.
+const makeRunning = (id: string, index: number, prompt: string, extra?: Partial<Turn>): Turn => ({
+  id,
+  index,
+  prompt,
+  context: [],
+  items: [],
+  status: 'running',
+  startedAt: 1,
+  endedAt: null,
+  error: null,
+  changes: null,
+  reverted: false,
+  ...extra,
+})
+const publishTurn = (next: Turn) => emit('onChatTurn', structuredClone(publisher.update(next)))
+
+const stopped = makeRunning('stop-1', 1, '[Selection 1] make the button blue [Image 1]', {
+  context: [{ selector: 'button', label: 'Button', url: 'http://localhost/' } as never],
+  attachments: [{ name: 'shot.png', thumbnail: 'data:,' }],
+})
+publishTurn(stopped)
+publishTurn({ ...stopped, status: 'cancelled', stoppedByUser: true })
+assert.equal(message().text, 'make the button blue')
+
+// Existing draft is preserved when another turn stops.
+const stopped2 = makeRunning('stop-2', 2, 'other prompt')
+publishTurn(stopped2)
+publishTurn({ ...stopped2, status: 'cancelled', stoppedByUser: true })
+assert.equal(message().text, 'make the button blue')
+
+// Active follow-up is preserved too.
+useChat.setState({ draft: createDraft(), ...empty, followUp: 'earlier-turn' })
+const stopped3 = makeRunning('stop-3', 3, 'do not clobber follow-up')
+publishTurn(stopped3)
+publishTurn({ ...stopped3, status: 'cancelled', stoppedByUser: true })
+assert.equal(message().text, '')
+
+// Cancelling without stoppedByUser (e.g. starting a new chat) leaves the box empty.
+useChat.setState({ draft: createDraft(), ...empty })
+const swapped = makeRunning('stop-4', 4, 'cleared by new chat')
+publishTurn(swapped)
+publishTurn({ ...swapped, status: 'cancelled' })
+assert.equal(message().text, '')
+
 disconnectAgain()
 await new Promise((resolve) => setTimeout(resolve, 280))
 assert.equal(requests.length, 0)
 console.log(
-  'Chat store checks passed: initial race, duplicates, recovery, deferred reset, final-event retries, queue edit/reorder/send-from-middle, bounded failures, retry cancellation, a transcript beside an image and an unsent message kept across a reload.',
+  'Chat store checks passed: initial race, duplicates, recovery, deferred reset, final-event retries, queue edit/reorder/send-from-middle, bounded failures, retry cancellation, a transcript beside an image, an unsent message kept across a reload, and stopped-reply prompt restoration.',
 )

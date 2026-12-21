@@ -5,22 +5,34 @@
 export const imageRef = (n: number) => `[Image ${n}]`
 
 /**
+ * The message without its labels for images 1 to `images` and selections 1 to `picks`, when
+ * those attachments aren't carried along (for instance restoring a stopped prompt's text).
+ */
+export function withoutMessageRefs(text: string, counts: { images?: number; picks?: number }) {
+  const images = counts.images ?? 0
+  const picks = counts.picks ?? 0
+  if (images < 1 && picks < 1) return text.trim()
+  return text
+    .replace(
+      /([ \t]*)\[(Image|Selection) (\d+)\]([ \t]*)/g,
+      (ref, before: string, kind: string, digits: string, after: string, at: number) => {
+        const limit = kind === 'Image' ? images : picks
+        if (Number(digits) < 1 || Number(digits) > limit) return ref
+        const startsLine = at === 0 || text[at - 1] === '\n'
+        return before && after && !startsLine ? ' ' : ''
+      },
+    )
+    .trim()
+}
+
+/**
  * The message without its labels for images 1 to `count`, for an agent that can't see them.
  * Only the space around a label goes with it: the rest of the message, indentation
  * included, stays as written.
  */
 export function withoutImageRefs(text: string, count: number) {
   if (count < 1) return text
-  return text
-    .replace(
-      /([ \t]*)\[Image (\d+)\]([ \t]*)/g,
-      (ref, before: string, digits: string, after: string, at: number) => {
-        if (Number(digits) < 1 || Number(digits) > count) return ref
-        const startsLine = at === 0 || text[at - 1] === '\n'
-        return before && after && !startsLine ? ' ' : ''
-      },
-    )
-    .trim()
+  return withoutMessageRefs(text, { images: count })
 }
 
 /**

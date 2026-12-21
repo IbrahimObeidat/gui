@@ -2,6 +2,7 @@ import type { EditorState, Transaction } from 'prosemirror-state'
 import { create } from 'zustand'
 import { MAX_IMAGES } from '../../../shared/bounded'
 import { applyTurnUpdate, type ChatTurnUpdate } from '../../../shared/chat-transport'
+import { withoutMessageRefs } from '../../../shared/image-refs'
 import {
   type ChatFloat,
   type ChatMeta,
@@ -702,9 +703,14 @@ function onTurn(turn: Turn) {
  */
 function restoreStopped(turn: Turn) {
   if (!turn.stoppedByUser || turn.textEdit || turn.editedFile) return
-  const { draft, attachments, recordings } = useChat.getState()
-  if (draftHasWords(draft) || attachments.length > 0 || recordings.length > 0) return
-  setDraft(turn.prompt)
+  const { draft, attachments, recordings, followUp } = useChat.getState()
+  if (draftHasWords(draft) || attachments.length > 0 || recordings.length > 0 || followUp) return
+  const text = withoutMessageRefs(turn.prompt, {
+    images: turn.attachments?.length ?? 0,
+    picks: turn.context.length,
+  })
+  if (!text) return
+  setDraft(text)
   focusComposer()
 }
 
