@@ -11,6 +11,13 @@ export interface Release {
 
 export const releases: Release[] = [
   {
+    version: '0.1.0-alpha.45',
+    date: '2026-12-21',
+    changes: [
+      'Fixed a file-change caching issue on Windows that could miss rapid .env and config edits, and shipped the Windows build alongside Mac and Linux.',
+    ],
+  },
+  {
     version: '0.1.0-alpha.44',
     date: '2026-12-21',
     changes: [
