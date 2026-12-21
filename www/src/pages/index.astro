@@ -230,7 +230,7 @@ const narrow = '(min-width: 48rem) 38rem, calc(100vw - 3rem)'
 
 
   <div class="try">
-    <a class="try-button download-button" href="/download">
+    <a class="try-button download-button" href="/download/Gui-arm64.dmg">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
         <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" />
       </svg>
@@ -256,7 +256,7 @@ const narrow = '(min-width: 48rem) 38rem, calc(100vw - 3rem)'
 
   <section class="waitlist">
     <p>
-      Gui is{' '}
+      <a href="/download">All downloads</a> · Gui is{' '}
       <a href={github} target="_blank" rel="noopener">open source</a>.
     </p>
   </section>
@@ -577,6 +577,7 @@ const narrow = '(min-width: 48rem) 38rem, calc(100vw - 3rem)'
     <div class="footer-links">
       <span><a href="https://wip.is" target="_blank" rel="noopener">WIP</a> makes Gui.</span>
       <a href={github} target="_blank" rel="noopener">GitHub</a>
+      <a href="/download">Download</a>
       <a href="/docs">Docs</a>
       <a href="/changelog">Changelog</a>
       <a href="/brand">Brand assets</a>
@@ -645,11 +646,15 @@ const narrow = '(min-width: 48rem) 38rem, calc(100vw - 3rem)'
   const downloadLabel = document.querySelector('[data-download-label]')!
   const downloadHelp = document.querySelector<HTMLElement>('[data-download-help]')!
   const phone = /iPhone|iPad|iPod|Android/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
-  // On Linux, /download is the Linux download page, which has its own steps (worker.js).
+  // On Linux, send them to the Linux section of /download, which has the install script and files.
   const linux = /Linux/.test(ua) && !/Android/.test(ua)
   const windows = /Windows/.test(ua)
-  if (linux) downloadLabel.textContent = 'Download for Linux'
+  if (linux) {
+    downloadButton.href = '/download#linux'
+    downloadLabel.textContent = 'Download for Linux'
+  }
   if (windows) {
+    downloadButton.href = '/download/Gui-x64-setup.exe'
     downloadLabel.textContent = 'Download for Windows'
     downloadHelp.textContent =
       'After the download finishes, open Gui-setup.exe to install and open Gui. Sign in, choose an agent, and select New canvas to start.'
