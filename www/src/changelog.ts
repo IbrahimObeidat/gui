@@ -11,6 +11,17 @@ export interface Release {
 
 export const releases: Release[] = [
   {
+    version: '0.1.0-alpha.44',
+    date: '2026-12-21',
+    changes: [
+      'Stopping an agent reply now puts your message back in the message box so you can tweak and resend it.',
+      'On Linux, Gui now uses an integrated title bar with the menu, settings, and window controls built in.',
+      'Notification chimes are cleaner, softer, and easier to tell apart.',
+      'Fixed incomplete iframe thumbnails on the canvas and blank before/after comparisons in chat.',
+      'Faster project opens, smoother canvas rendering and zooming, streamlined agent preview and canvas tools, and tightened preview and capture security.',
+    ],
+  },
+  {
     version: '0.1.0-alpha.43',
     date: '2026-12-21',
     changes: [
