@@ -12,7 +12,7 @@ export interface Release {
 export const releases: Release[] = [
   {
     version: '0.1.0-alpha.43',
-    date: '2026-12-20',
+    date: '2026-12-21',
     changes: [
       'New Voice mode on macOS 26 or later: turn it on with the microphone button beside Design Mode, or View → Voice Mode (⌥⌘V). Click something and say what should change. Your words appear beside what you picked as you speak, and when you pause the comment goes into the chat — or click or start typing in the field to fix words before sending. Speech is turned into text on your Mac, and no sound is kept.',
       'Versions to choose from now show in a row right above the chat’s message box instead of floating over the page, so they never cover what you’re designing.',
