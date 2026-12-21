@@ -185,7 +185,8 @@ function turnRunning(state: WindowState) {
  * 1440 × 900" (a canvas frame's own size: "1080 × 1080"), with the scale when it's drawn smaller.
  */
 /** A sheet of the chrome is open: main hides the preview and the chat under it. */
-const sheetOver = (state: WindowState) => state.shortcutsOpen || state.viewportSheetOpen
+const sheetOver = (state: WindowState) =>
+  state.shortcutsOpen || state.viewportSheetOpen || state.comparison !== null
 
 function ViewportEdge({
   frame,

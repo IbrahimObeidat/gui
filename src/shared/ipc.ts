@@ -18,6 +18,7 @@ import type {
   ChatSnapshot,
   ChatSummary,
   CliActionResult,
+  ComparisonSide,
   CustomAgentEntry,
   CustomViewport,
   DrawerTab,
@@ -183,6 +184,8 @@ export const Send = {
   setFocusMode: 'layout:focus-mode',
   setShortcutsOpen: 'layout:shortcuts',
   setViewportSheetOpen: 'layout:viewport-sheet',
+  openComparison: 'chat:open-comparison',
+  closeComparison: 'layout:close-comparison',
   windowMinimize: 'window:minimize',
   windowToggleMaximize: 'window:toggle-maximize',
   windowClose: 'window:close',
@@ -710,6 +713,13 @@ export interface GuiApi {
   setShortcutsOpen(open: boolean): void
   /** Shows or closes Custom Size…'s sheet (`WindowState.viewportSheetOpen`) */
   setViewportSheetOpen(open: boolean): void
+  /**
+   * From the chat: a turn's before and after images, over the window, larger, starting with
+   * the one clicked (`WindowState.comparison`)
+   */
+  openComparison(turnId: string, show: ComparisonSide): void
+  /** From the chrome: closes the before and after (`WindowState.comparison`) */
+  closeComparison(): void
   /** Shows or hides the chat panel, as the toolbar's button does */
   toggleChat(): void
 

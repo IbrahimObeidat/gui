@@ -9,6 +9,7 @@ import { Button } from '../lib/ui'
 import { useWindowState } from '../lib/use-window-state'
 import { AppMenuButton, WindowControls } from '../lib/window-controls'
 import { Canvas, DeveloperToolsBanner, EnvBanner } from './canvas'
+import { ComparisonSheet } from './comparison-sheet'
 import { Drawer } from './drawer'
 import { PreviewFind } from './find-bar'
 import { useLayoutMorphs, useLayoutSlide, useSidebarSlides } from './layout-morph'
@@ -24,6 +25,7 @@ export function App() {
   const focusMode = state?.focusMode ?? false
   const sheet = state?.shortcutsOpen ?? false
   const viewportSheet = state?.viewportSheetOpen ?? false
+  const comparison = state?.comparison !== null && state?.comparison !== undefined
   const bars = useRef<HTMLDivElement>(null)
   const morphs = useRef<HTMLDivElement>(null)
   // Focus mode slides the tab strip and the toolbar up out of the window as the preview grows
@@ -68,13 +70,13 @@ export function App() {
   // Esc ends focus mode here; on the page, main sees it first (tab.ts). The sheet's own Esc
   // only closes the sheet.
   useEffect(() => {
-    if (!focusMode || sheet || viewportSheet) return
+    if (!focusMode || sheet || viewportSheet || comparison) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) gui.setFocusMode(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [focusMode, sheet, viewportSheet])
+  }, [focusMode, sheet, viewportSheet, comparison])
 
   return (
     // Clipped, never scrolled: the drawer and the bars slide in from past the window's edges,
@@ -147,6 +149,7 @@ export function App() {
             viewport={state.preview.viewport}
             forFrame={state.board !== null && !state.board.open}
           />
+          <ComparisonSheet view={state.comparison} />
           {/* The bars run under the chat sidebar to slide with it, and they drag the window.
               macOS takes this page's drag areas as the window's, over the sidebar's own view,
               so its buttons would drag instead of click. This keeps that strip out of them.
