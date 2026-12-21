@@ -5743,6 +5743,10 @@ export class ProjectTab implements ChatPanelOwner {
     return this.resources.chat?.restoreTurn(turnId)
   }
 
+  copyReply(turnId: string) {
+    this.resources.chat?.copyReply(turnId)
+  }
+
   redo() {
     return this.resources.chat?.redo()
   }
