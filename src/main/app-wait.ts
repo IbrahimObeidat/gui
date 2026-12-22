@@ -75,8 +75,9 @@ export function nothingAnswered(failure: string) {
  * GIVE_UP_MS, the message shows, as it would have at once, and the preview goes on looking,
  * less often, until the page replaces it. Its loads are plain GETs of the address, so a form
  * whose post failed is never posted again; and an address that answers without a page (a file
- * to download) is loaded once. tab.ts says when a wait starts and what ends it (`stop`):
- * ended, it leaves no timer behind, and an answer that comes after is dropped.
+ * to download) is loaded once. A page that came without its scripts is waited for the same way
+ * (`cutShort`). tab.ts says when a wait starts and what ends it (`stop`): ended, it leaves no
+ * timer behind, and an answer that comes after is dropped.
  */
 export class AppWait {
   private wait: Wait | null = null
@@ -122,6 +123,18 @@ export class AppWait {
     }
     this.wait = next
     this.after(next, LOOK_MS)
+  }
+
+  /**
+   * The page at `url` came, but nothing answered for a script of its own (`failure`): its server
+   * went away in between, and the page is blank, or half there, with nothing in it to load it
+   * again. Waits for it as for a page that didn't come, but once: what comes during a wait
+   * shows as it is (false), so an app whose script never answers still shows.
+   */
+  cutShort(url: string, failure: string): boolean {
+    if (this.wait) return false
+    this.failed(url, failure)
+    return true
   }
 
   /** The page is there. */

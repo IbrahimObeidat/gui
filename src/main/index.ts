@@ -1845,6 +1845,14 @@ function lockDownSessions() {
       callback({ requestHeaders })
     },
   )
+  // A script a page asked for just as its server went away: the page won't draw without it.
+  session
+    .fromPartition(PREVIEW_PARTITION)
+    .webRequest.onErrorOccurred({ urls: ['<all_urls>'], types: ['script'] }, (details) => {
+      const { webContentsId, url, error } = details
+      if (webContentsId === undefined) return
+      for (const tab of allTabs()) tab.scriptFailed(webContentsId, url, error.replace('net::', ''))
+    })
   lockPreviewPartition(REMOTE_PREVIEW_PARTITION, isApprovedRemoteOriginUrl, true)
   // Only an explicitly started preview recording may request display media from Gui's UI.
   // A narrated one may also open the microphone, once, and never a camera.

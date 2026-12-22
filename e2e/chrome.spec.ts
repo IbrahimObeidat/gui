@@ -521,6 +521,25 @@ test('an app whose server restarts as its page loads shows by itself, with no er
   expect(seen.at(-1)).toMatchObject({ status: 'running', visible: true })
 })
 
+test('a page whose server went away before its script came loads again, and is never blank', async ({
+  launch,
+}) => {
+  const session = await launch({ fixture: 'vite', open: 'recent' })
+  const { root } = session.fixture
+  restartingApp(root, { closed: 1_500, scripted: true })
+  await session.chrome.evaluate(recordPreview)
+  await session.chrome.evaluate((path) => window.gui.openRecent(path), root)
+
+  await waitFor(async () => (await session.state()).preview.visible, 'the page to show', {
+    timeout: 30_000,
+  })
+  const preview = await session.previewPage()
+  // Drawn as soon as it showed: the page that came first, without its script, never did.
+  expect(await preview.locator('h1').allTextContents()).toEqual(['Page 3'])
+  const seen = await recordedPreview(session)
+  expect(seen.filter((shown) => shown.error)).toEqual([])
+})
+
 test('an app that stays away says it couldn’t load, then shows by itself once it answers', async ({
   launch,
 }) => {

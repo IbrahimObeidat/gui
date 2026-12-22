@@ -741,10 +741,13 @@ export class ProjectTab implements ChatPanelOwner {
    */
   private canvasInRepo = false
   /**
-   * The preview's current page is Chromium's error page for a load that failed. It fires
-   * dom-ready like any page, which must not take the failure back.
+   * The preview's current page isn't the app's: it's Chromium's error page for a load that
+   * failed, which fires dom-ready like any page and must not take the failure back; or it came
+   * without its scripts, and is waited for (`scriptFailure`).
    */
   private loadFailed = false
+  /** Why a script of the current page's own got no answer (a net error), if one didn't. */
+  private scriptFailure: string | null = null
   /**
    * The page on its way is from a run of the app's server that's over (`dropAppLoad`): its
    * failing isn't news.
@@ -1091,6 +1094,18 @@ export class ProjectTab implements ChatPanelOwner {
     } catch {
       return undefined
     }
+  }
+
+  /**
+   * A script didn't load, and why (a net error), in the page `webContentsId`. In this tab's
+   * preview, one from the page's own address that nothing answered for says its server went
+   * away as the page came: the page isn't all there (`dom-ready`).
+   */
+  scriptFailed(webContentsId: number, url: string, failure: string) {
+    if (this.disposed || this.preview.webContents.isDestroyed()) return
+    const wc = this.preview.webContents
+    if (wc.id !== webContentsId || !nothingAnswered(failure)) return
+    if (originOf(url) === originOf(wc.getURL())) this.scriptFailure = failure
   }
 
   /** The chat panel is the tab's own page; the chrome belongs to the window. */
@@ -3642,13 +3657,22 @@ export class ProjectTab implements ChatPanelOwner {
     wc.on('dom-ready', () => {
       if (!activeWc()) return
       this.keepKeyboard()
-      if (this.loadFailed || wc.getURL() === 'about:blank') return
+      const url = wc.getURL()
+      if (this.loadFailed || url === 'about:blank') return
+      // The app's server went away between the page and its scripts: still on its way, then.
+      const cut = this.waitsForApp(url) ? this.scriptFailure : null
+      if (cut && this.appWait.cutShort(url, cut)) {
+        this.loadFailed = true
+        this.patchPreview({ visible: false, loading: true })
+        return
+      }
       this.appWait.shown()
       this.patchPreview({ visible: true, error: null })
     })
     wc.on('did-navigate', (_event, url) => {
       if (!activeWc()) return
       this.committedUrl = url
+      this.scriptFailure = null
       // A page committed: the process Gui was ending, if it was, is a new one by now.
       this.stopping = null
       this.reloadingFrame = null

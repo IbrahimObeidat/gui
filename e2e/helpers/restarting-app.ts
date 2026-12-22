@@ -12,6 +12,8 @@ export interface Away {
 interface RestartingApp extends Away {
   /** It takes the preview's requests and never answers them, as a slow first compile does. */
   holds?: boolean
+  /** A script of its own draws its page: it goes away as the preview asks for that instead. */
+  scripted?: boolean
 }
 
 // Bun's server, which says where it is as dev servers do. When the command says so, it goes
@@ -19,7 +21,7 @@ interface RestartingApp extends Away {
 // Gui's own look at it, which comes first, is answered (and isn't a browser's). It goes away
 // again whenever /away?closed=…&hangup=… asks. Its page counts the pages it answered.
 const SERVER = `
-const [closed = 0, hangUp = 0, holds = 0] = process.argv.slice(2).map(Number)
+const [closed = 0, hangUp = 0, holds = 0, scripted = 0] = process.argv.slice(2).map(Number)
 let answered = 0
 let leaving = closed > 0 || hangUp > 0
 let server = null
@@ -50,13 +52,21 @@ const serve = (port) => {
       }
       const browser = request.headers.get('user-agent')?.includes('Chrome/')
       if (holds && browser) return new Promise(() => {})
-      if (leaving && browser) {
+      const script = pathname === '/page.js'
+      if (leaving && browser && script === Boolean(scripted)) {
         leaving = false
         away(closed, hangUp)
         return new Promise(() => {})
       }
+      if (script)
+        return new Response('document.body.innerHTML = "<h1>Page ' + answered + '</h1>"', {
+          headers: { 'content-type': 'text/javascript' },
+        })
       answered++
-      return new Response('<!doctype html><title>Restarting app</title><h1>Page ' + answered + '</h1>', {
+      const body = scripted
+        ? '<body><script type="module" src="/page.js"></script></body>'
+        : '<h1>Page ' + answered + '</h1>'
+      return new Response('<!doctype html><title>Restarting app</title>' + body, {
         headers: { 'content-type': 'text/html' },
       })
     },
@@ -73,12 +83,12 @@ console.log('Local: ' + server.url)
  */
 export function restartingApp(
   root: string,
-  { closed = 0, hangUp = 0, holds = false }: RestartingApp = {},
+  { closed = 0, hangUp = 0, holds = false, scripted = false }: RestartingApp = {},
 ) {
   writeFileSync(join(root, 'server.js'), SERVER)
   const file = join(root, 'package.json')
   const pkg = JSON.parse(readFileSync(file, 'utf8'))
-  pkg.scripts.dev = `bun server.js ${closed} ${hangUp} ${holds ? 1 : 0}`
+  pkg.scripts.dev = `bun server.js ${closed} ${hangUp} ${holds ? 1 : 0} ${scripted ? 1 : 0}`
   writeFileSync(file, JSON.stringify(pkg, null, 2))
 }
 

@@ -18,14 +18,16 @@ const settle = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 /**
  * What the app's server does with a load: nothing listens (`closed`), something takes it and
- * hangs up (`hangs-up`), it answers with the page (`up`), or without one (`no-page`: a file to
- * download, which the preview says nothing of), or it holds it until the test says.
+ * hangs up (`hangs-up`), it answers with the page (`up`), without one (`no-page`: a file to
+ * download, which the preview says nothing of), or with a page whose script it hangs up on
+ * (`no-script`), or it holds it until the test says.
  */
-type Server = 'closed' | 'hangs-up' | 'up' | 'no-page' | 'holds'
+type Server = 'closed' | 'hangs-up' | 'up' | 'no-page' | 'no-script' | 'holds'
 
 /**
  * A wait over fake timers and a fake preview, which does with each load what the tab does:
- * the page shows (`shown`), or it fails as `did-fail-load` says (`failed`).
+ * the page shows (`shown`), or it fails as `did-fail-load` says (`failed`). A page without its
+ * script shows too, unless the wait takes it (`cutShort`).
  */
 function setup() {
   let clock = 0
@@ -75,10 +77,14 @@ function setup() {
         return held.promise
       }
       if (server === 'up') wait.shown()
-      else if (server !== 'no-page')
+      else if (server === 'no-script') {
+        if (!wait.cutShort(url, 'ERR_EMPTY_RESPONSE')) wait.shown()
+      } else if (server !== 'no-page')
         wait.failed(url, server === 'closed' ? 'ERR_CONNECTION_REFUSED' : 'ERR_EMPTY_RESPONSE')
       done()
-      return server === 'up' ? Promise.resolve() : Promise.reject(new Error('failed'))
+      return server === 'up' || server === 'no-script'
+        ? Promise.resolve()
+        : Promise.reject(new Error('failed'))
     },
     busy: () => preview.outside || preview.inFlight > 0,
     giveUp: (url, failure) => preview.gaveUp.push({ at: clock, url, failure }),
@@ -232,6 +238,47 @@ describe('a server that stays away', () => {
     preview.held[0]()
     await pass(0)
     expect(wait.loadingBehind).toBe(false)
+  })
+})
+
+describe('a page that came without its scripts', () => {
+  test('is on its way as if nothing had answered, and loads again once something does', async () => {
+    const { wait, preview, pass, pending, outcome } = setup()
+    expect(wait.cutShort(PAGE, 'ERR_CONNECTION_REFUSED')).toBe(true)
+    expect(wait.silent).toBe(true)
+    const ended = outcome()
+    await pass(1_000)
+    expect(preview.loads).toEqual([])
+    preview.server = 'up'
+    await pass(LOOK_MS)
+    expect(preview.loads).toHaveLength(1)
+    expect(ended.value).toBe('shown')
+    expect(preview.gaveUp).toEqual([])
+    expect(pending()).toBe(0)
+  })
+
+  test('loads again once: an app whose script never answers shows as it is', async () => {
+    const { wait, preview, pass, pending, outcome } = setup()
+    preview.server = 'no-script'
+    expect(wait.cutShort(PAGE, 'ERR_EMPTY_RESPONSE')).toBe(true)
+    const ended = outcome()
+    await pass(60_000)
+    expect(preview.loads).toHaveLength(1)
+    expect(ended.value).toBe('shown')
+    expect(preview.gaveUp).toEqual([])
+    expect(pending()).toBe(0)
+    // The same the next time it's loaded, whatever address the page gives itself meanwhile.
+    expect(wait.cutShort(PAGE, 'ERR_EMPTY_RESPONSE')).toBe(true)
+    expect(wait.cutShort(`${PAGE}?visit=2`, 'ERR_EMPTY_RESPONSE')).toBe(false)
+  })
+
+  test('says it couldn’t load if the server stays away', async () => {
+    const { wait, preview, pass } = setup()
+    wait.cutShort(PAGE, 'ERR_CONNECTION_REFUSED')
+    await pass(GIVE_UP_MS + LOOK_MS)
+    expect(preview.gaveUp).toEqual([
+      { at: expect.any(Number), url: PAGE, failure: 'ERR_CONNECTION_REFUSED' },
+    ])
   })
 })
 
