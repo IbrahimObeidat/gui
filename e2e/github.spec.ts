@@ -145,9 +145,20 @@ test('GitHub connects to the Gui account, its repositories clone from Clone…, 
     const userData = await session.app.evaluate(({ app }) => app.getPath('userData'))
     expect(readFileSync(join(userData, 'github-session')).toString()).toContain('test-encrypted:')
     const cloneParent = session.fixture.base
-    await session.app.evaluate(({ dialog }, parent) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [parent] })
-    }, cloneParent)
+    /** Answers the folder picker from now on: `folder`, or null to cancel it. */
+    const answerPicker = (folder: string | null) =>
+      session.app.evaluate(({ dialog }, folder) => {
+        Object.assign(globalThis, { guiPickerAsked: false })
+        dialog.showOpenDialog = async () => {
+          Object.assign(globalThis, { guiPickerAsked: true })
+          return { canceled: folder === null, filePaths: folder === null ? [] : [folder] }
+        }
+      }, folder)
+    const pickerAsked = () =>
+      session.app.evaluate(
+        () => (globalThis as unknown as { guiPickerAsked: boolean }).guiPickerAsked,
+      )
+    await answerPicker(null)
     const destination = join(cloneParent, 'private-project')
     // Replace only git clone, so the test can inspect credentials and fail without contacting GitHub.
     await session.app.evaluate(() => {
@@ -208,6 +219,13 @@ test('GitHub connects to the Gui account, its repositories clone from Clone…, 
     console.log('[repositories] 120 matches list 8 rows; filtering reaches the final match')
     await expect(session.chrome.getByLabel('GitHub repository', { exact: true })).toBeVisible()
     await session.chrome.screenshot({ path: test.info().outputPath('github-clone-form.png') })
+    // Cancelling where it goes leaves the form as it was, for the clones that follow.
+    await repositoryFilter.fill('private-project')
+    await privateRow.getByRole('button', { name: 'Clone…' }).click()
+    await expect.poll(pickerAsked).toBe(true)
+    await answerPicker(cloneParent)
+    await expect(repositoryFilter).toBeEditable()
+    await expect(repositoryFilter).toHaveValue('private-project')
     // Existing folders survive a rejected clone.
     mkdirSync(destination)
     writeFileSync(join(destination, 'keep.txt'), 'existing project')

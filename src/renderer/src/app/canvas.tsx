@@ -1305,8 +1305,9 @@ function ProjectForm({
     setBusy(about)
     setProblem(null)
     try {
+      // What it made opens in this tab, in the form's place. Nothing made (the user cancelled
+      // choosing where to put it): the form waits as it was.
       await task()
-      if (live.current) onClose(false)
     } catch (err) {
       if (live.current) setProblem({ about, message: readableError(err) })
     } finally {
