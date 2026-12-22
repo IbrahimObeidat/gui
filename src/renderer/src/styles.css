@@ -554,6 +554,16 @@
   animation-range: calc(100% - 24px) 100%;
 }
 
+/* A picture that may end above the bottom of its box, a size container (Still in app/canvas.tsx):
+   there it fades out rather than stop mid-line. One as tall as the box keeps its bottom edge. */
+@utility fade-short {
+  mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - clamp(0px, (100cqh - 100%) * 4, 96px)),
+    transparent
+  );
+}
+
 /* The same sideways: a row of tabs that scrolls (SCROLLING_TABLIST in lib/tabs.tsx), a code
    block in agent markdown. */
 @property --fade-left {

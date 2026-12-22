@@ -220,24 +220,25 @@ function ViewportEdge({
 /**
  * The page of an app whose server stopped, where it was, dimmed: it no longer updates, and
  * the card over it says so (main's `stillPreview`). As wide as the page was and from its top
- * left, at the scale it was taken: a canvas taller than it was then (the drawer closed since)
- * leaves the rest empty, and a shorter one cuts off its bottom, rather than blowing it up.
+ * left, at the scale it was taken: in a canvas taller than it was then (the drawer closed since)
+ * it fades out where it ends, and a shorter one cuts off its bottom, rather than blowing it up.
  */
 function Still({ src, frame }: { src: string; frame: ViewportFrame | null }) {
   const rect = frame?.rect
   return (
-    <img
-      src={src}
-      alt=""
-      aria-hidden="true"
-      draggable={false}
-      data-preview-still=""
-      className={cn(
-        'pointer-events-none absolute animate-fade-in select-none object-cover object-top-left opacity-30 grayscale motion-reduce:animate-row-fade',
-        !rect && 'top-0 left-0 max-h-full w-full',
-      )}
-      style={rect && { left: rect.x, top: rect.y, width: rect.width, maxHeight: rect.height }}
-    />
+    <div
+      className={cn('pointer-events-none absolute [container-type:size]', !rect && 'inset-0')}
+      style={rect && { left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
+    >
+      <img
+        src={src}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        data-preview-still=""
+        className="fade-short max-h-full w-full animate-fade-in select-none object-cover object-top-left opacity-30 grayscale motion-reduce:animate-row-fade"
+      />
+    </div>
   )
 }
 
