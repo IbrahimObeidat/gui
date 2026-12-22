@@ -11,6 +11,7 @@ import {
   type AccountState,
   invalidatesAccountSession,
 } from '../shared/account'
+import { accountFailure } from './account-failure'
 import { track } from './analytics'
 import type { SignInResult } from './analytics-queue'
 import { replaceFile } from './atomic-file'
@@ -162,25 +163,33 @@ export async function request<T>(
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
-  const response = await net.fetch(`${serviceUrl()}${path}`, {
-    method,
-    // Unless told not to, `net` sends and keeps cookies, and caches answers.
-    credentials: 'omit',
-    cache: 'no-store',
-    // Following one would take the token along to another address.
-    redirect: 'error',
-    signal: AbortSignal.timeout(30_000),
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      'Content-Type': 'application/json',
-      // As the update check says it (updates.ts); Chromium's own says more about the user.
-      'User-Agent': `Gui/${app.getVersion()}`,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  })
+  // Not an `AccountError`, as the service itself said nothing: github.ts tells the two apart.
+  const noAnswer = (error: unknown): never => {
+    throw accountFailure(error)
+  }
+  const response = await net
+    .fetch(`${serviceUrl()}${path}`, {
+      method,
+      // Unless told not to, `net` sends and keeps cookies, and caches answers.
+      credentials: 'omit',
+      cache: 'no-store',
+      // Following one would take the token along to another address.
+      redirect: 'error',
+      signal: AbortSignal.timeout(30_000),
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'Content-Type': 'application/json',
+        // As the update check says it (updates.ts); Chromium's own says more about the user.
+        'User-Agent': `Gui/${app.getVersion()}`,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+    .catch(noAnswer)
+  // Electron hands this over as an answer, but it's a proxy asking for a sign-in.
+  if (response.status === 407) noAnswer(new Error('net::ERR_PROXY_AUTH_REQUESTED'))
   // A proxy or Cloudflare error page isn't JSON; it still fails as the status says.
   const result = (
-    response.ok ? await response.json() : await response.json().catch(() => ({}))
+    response.ok ? await response.json().catch(noAnswer) : await response.json().catch(() => ({}))
   ) as T & { error?: string; code?: AccountErrorCode }
   if (!response.ok) {
     // Sign-in calls carry the attempt's token, not the session.
