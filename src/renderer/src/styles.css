@@ -929,10 +929,12 @@ html.transparent body {
     --hairline: 0.5px;
   }
 }
-/* Increase contrast: soft controls take a border, so each one's edge shows. */
+/* Increase contrast: soft controls take a border, so each one's edge shows, and what sits
+   raised on one takes an outline instead of its soft lift. */
 @media (prefers-contrast: more) {
   :root {
     --control-line: var(--edge);
+    --elevation-control: 0 0 0 1px var(--edge);
   }
 }
 /* A hairline all round: an image's frame where the page in it is the panel's own color. */
