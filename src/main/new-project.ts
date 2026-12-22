@@ -1,6 +1,7 @@
 import { cp, lstat, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ProjectTemplate } from '../shared/types'
+import { folderTaken } from './clone'
 import { writeTemplate } from './templates'
 import { trust } from './trust'
 
@@ -94,7 +95,7 @@ async function makeProject(name: string, parent: string, template: ProjectTempla
     await mkdir(dest)
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    throw new Error(code === 'EEXIST' ? `${dest} already exists.` : `Couldn't create ${dest}.`)
+    throw new Error(code === 'EEXIST' ? folderTaken(name) : `Couldn't create ${dest}.`)
   }
   try {
     await writeTemplate(dest, template, name)

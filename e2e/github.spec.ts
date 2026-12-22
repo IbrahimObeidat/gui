@@ -210,7 +210,9 @@ test('GitHub connects to the Gui account, its repositories clone from Clone…, 
     mkdirSync(destination)
     writeFileSync(join(destination, 'keep.txt'), 'existing project')
     await privateRow.getByRole('button', { name: 'Clone…' }).click()
-    await expect(privateRow.getByRole('alert')).toContainText('EEXIST')
+    await expect(privateRow.getByRole('alert')).toHaveText(
+      'There’s already a folder named private-project there. Move it, or pick another place.',
+    )
     expect(readFileSync(join(destination, 'keep.txt'), 'utf8')).toBe('existing project')
     rmSync(destination, { recursive: true })
     await privateRow.getByRole('button', { name: 'Clone…' }).click()

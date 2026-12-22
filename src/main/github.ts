@@ -13,7 +13,7 @@ import {
   savedSession,
   serviceUrl,
 } from './account'
-import { parseRepo } from './clone'
+import { folderTaken, parseRepo } from './clone'
 import { openExternal } from './desktop-open'
 import { developerTools } from './developer-tools'
 import { findGit } from './executables'
@@ -194,7 +194,10 @@ export async function cloneGitHub(id: number, parent: string): Promise<string> {
   const repo = parseRepo(fullName)
   if (!repo) throw new Error('Invalid GitHub repository name.')
   const destination = join(parent, repo.name)
-  await mkdir(destination)
+  // A folder already there is the user's: said in plain words, and left as it is.
+  await mkdir(destination).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === 'EEXIST' ? new Error(folderTaken(repo.name)) : error
+  })
   try {
     await access.run(() =>
       withGitHubToken(token, (env) =>
