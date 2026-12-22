@@ -706,7 +706,8 @@ interface SetupCardProps {
 /**
  * A canvas state: the shared Message, then what there is to choose or set up (apps, the env
  * file, the start command), then the technical details. It stands on its own on the empty
- * canvas, and keeps a card only over the stopped app's picture (OverStill).
+ * canvas, and keeps a card only over the stopped app's picture (OverStill). While the start
+ * command is being changed, that form's buttons take the message's place: one thing to press.
  */
 function SetupCard({
   icon,
@@ -721,13 +722,25 @@ function SetupCard({
   start,
   role,
 }: SetupCardProps) {
+  const [editing, setEditing] = useState(false)
   const content = (
     <>
-      <Message icon={icon} tone={tone} heading={heading} actions={actions} role={role}>
+      <Message
+        icon={icon}
+        tone={tone}
+        heading={heading}
+        actions={editing && start ? undefined : actions}
+        role={role}
+      >
         {detail}
       </Message>
       {children}
-      <SetupLines env={env ?? null} start={start ?? null} />
+      <SetupLines
+        env={env ?? null}
+        start={start ?? null}
+        editing={editing}
+        onEditing={setEditing}
+      />
       {whatRuns && <WhatRuns lines={whatRuns} />}
       {note && <TechnicalDetails text={note} />}
     </>
@@ -792,11 +805,21 @@ function WhatRuns({ lines }: { lines: ConsentLine[] }) {
  * The env file and the start command, as quiet lines lined up with the message: what it is,
  * and a ghost at the end to act on it. Changing the command takes their place.
  */
-function SetupLines({ env, start }: { env: EnvSetup | null; start: ProjectInfo | null }) {
-  const [editing, setEditing] = useState(false)
+function SetupLines({
+  env,
+  start,
+  editing,
+  onEditing,
+}: {
+  env: EnvSetup | null
+  start: ProjectInfo | null
+  /** Whether the start command is being changed */
+  editing: boolean
+  onEditing: (editing: boolean) => void
+}) {
   const trigger = useRef<HTMLButtonElement>(null)
   const finish = () => {
-    setEditing(false)
+    onEditing(false)
     requestAnimationFrame(() => trigger.current?.focus())
   }
   if (editing && start) return <StartCommandForm project={start} onDone={finish} />
@@ -818,7 +841,7 @@ function SetupLines({ env, start }: { env: EnvSetup | null; start: ProjectInfo |
               variant="ghost"
               size="sm"
               bleed="end"
-              onClick={() => setEditing(true)}
+              onClick={() => onEditing(true)}
             >
               {start.devCommand ? 'Change' : 'Set'}
             </Button>
