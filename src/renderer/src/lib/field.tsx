@@ -22,7 +22,7 @@ const GROUP = `${FRAME} flex items-center has-[input:focus]:border-accent has-[i
 const FILLED =
   'flex items-center rounded-md border border-transparent bg-fill text-fg has-[input:focus]:border-accent has-[input:focus]:bg-raised has-[input:focus]:ring-3 has-[input:focus]:ring-accent-soft'
 
-/** Body text, or for code-like values (commands, branches, addresses) monospace at small */
+/** Body text, or monospace at small for code-like values (commands, a repository to clone) */
 const text = (mono: boolean) => (mono ? 'font-mono text-small' : 'text-body')
 
 const FieldContext = createContext<{ id: string; describedBy?: string; invalid?: true } | null>(
