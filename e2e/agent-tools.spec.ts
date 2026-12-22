@@ -57,7 +57,7 @@ test('a dev script the agent changed during a turn asks before it runs at the tu
   await ask(session, [{ write: changedPackage(session, 'vite --clearScreen false') }])
   const consent = await session.consentCard()
   expect(consent.changed).toBe(true)
-  expect(consent.details).toContain('vite --clearScreen false')
+  expect(consent.details).toContainEqual({ text: 'vite --clearScreen false', script: true })
   await waitFor(async () => (await session.state()).devServer.status === 'idle', 'the stop')
   expect(await session.consentPrompts()).toEqual([])
 })

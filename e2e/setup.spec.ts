@@ -361,7 +361,7 @@ test('a dev script changed outside Gui asks again before it runs', async ({ open
   writeFileSync(file, JSON.stringify({ ...pkg, scripts: { dev: 'bun server.js --changed' } }))
   const consent = await session.consentCard()
   expect(consent.changed).toBe(true)
-  expect(consent.details).toContain('bun server.js --changed')
+  expect(consent.details).toContainEqual({ text: 'bun server.js --changed', script: true })
   await expect(session.chrome.getByText('gui-e2e-fresh’s scripts changed')).toBeVisible()
   // Not agreed yet: nothing runs, whatever starts it.
   await waitFor(async () => (await session.state()).devServer.status === 'idle', 'the stop')

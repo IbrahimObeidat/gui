@@ -73,6 +73,7 @@ import {
   type ChatGrab,
   type ChatSnapshot,
   type ComparisonSide,
+  type ConsentLine,
   customSize,
   type DevServerState,
   type DrawerState,
@@ -246,10 +247,12 @@ import { hideWindowTooltip, windowTooltip } from './tooltip'
 import {
   agreeTo,
   askToTrust,
+  consentText,
   isTrusted,
   promptName,
   promptText,
   recordTrustedScripts,
+  scriptLines,
   type TrustedScripts,
   trust,
   trustedScripts,
@@ -2555,37 +2558,41 @@ export class ProjectTab implements ChatPanelOwner {
         }
         return this.agreed()
       }
-      const changes = [
-        ...(changed
-          ? [`The dev server, ${this.startDescription(project)}:\n${this.startScript(project)}`]
-          : []),
-        ...installsChanged.map((key) => this.installScript(project, now, key)),
+      const many = (changed ? 1 : 0) + installsChanged.length > 1
+      const details: ConsentLine[] = [
+        { text: `Since you last started it, ${many ? 'these changed' : 'this changed'}:` },
       ]
-      const install = installing
-        ? `\n\nGui will install dependencies (${this.installDescription(installs)}) and start it.`
-        : ''
+      if (changed) {
+        details.push({ text: `The dev server, ${this.startDescription(project)}:` })
+        details.push(...this.startScript(project))
+      }
+      for (const key of installsChanged) details.push(...this.installScript(project, now, key))
+      if (installing) {
+        const installed = this.installDescription(installs)
+        details.push({ text: `Gui will install dependencies (${installed}) and start it.` })
+      }
       return ask(
-        {
-          action: installing ? 'install' : 'start',
-          changed: true,
-          details: `Since you last started it, ${changes.length > 1 ? 'these changed' : 'this changed'}:\n\n${changes.join('\n\n')}${install}`,
-        },
+        { action: installing ? 'install' : 'start', changed: true, details },
         agreedScripts(now, installing, saved),
       )
     }
 
     // Scripts and folder names come from the project: shown cleaned up and cut short.
-    const start = `Then it starts the dev server, ${this.startDescription(project)}:\n\n${this.startScript(project)}`
-    const scripts = Object.keys(now.installs).map((key) => this.installScript(project, now, key))
-    const install = installing
-      ? `Gui installs dependencies (${this.installDescription(installs)}).${scripts.length ? ` Installing runs:\n\n${scripts.join('\n\n')}` : ''}\n\n`
-      : ''
+    const details: ConsentLine[] = []
+    if (installing) {
+      const keys = Object.keys(now.installs)
+      const runs = keys.length > 0 ? ' Installing runs:' : ''
+      details.push({
+        text: `Gui installs dependencies (${this.installDescription(installs)}).${runs}`,
+      })
+      for (const key of keys) details.push(...this.installScript(project, now, key))
+    }
+    details.push({
+      text: `${installing ? 'Then it' : 'Gui'} starts the dev server, ${this.startDescription(project)}:`,
+    })
+    details.push(...this.startScript(project), { text: AGENT_TOO })
     return ask(
-      {
-        action: installing ? 'install' : 'start',
-        changed: false,
-        details: `${install}${installing ? start : start.replace('Then it starts', 'Gui starts')}\n\n${AGENT_TOO}`,
-      },
+      { action: installing ? 'install' : 'start', changed: false, details },
       agreedScripts(now, installing, null),
     )
   }
@@ -2597,7 +2604,11 @@ export class ProjectTab implements ChatPanelOwner {
   private async confirmFolder(project: ProjectInfo, agreed: string | null) {
     if (await isTrusted(project.root)) return this.agreed()
     const scripts = (await trustedScripts(project.root)) ?? NOTHING_AGREED
-    const consent: ShownConsent = { action: 'trust', changed: false, details: AGENT_TOO }
+    const consent: ShownConsent = {
+      action: 'trust',
+      changed: false,
+      details: [{ text: AGENT_TOO }],
+    }
     return this.askOnCard(project, consent, scripts, agreed, null)
   }
 
@@ -2629,7 +2640,7 @@ export class ProjectTab implements ChatPanelOwner {
         project.root,
         {
           message: `${name}'s scripts changed`,
-          detail: `Your agent is restarting your app. ${consent.details}\n\nIt runs code on ${YOUR_COMPUTER}. Only start projects you trust.`,
+          detail: `Your agent is restarting your app. ${consentText(consent.details)}\n\nIt runs code on ${YOUR_COMPUTER}. Only start projects you trust.`,
           buttons: [
             consent.action === 'install' ? 'Install and Start' : 'Start Dev Server',
             'Not Now',
@@ -2668,15 +2679,15 @@ export class ProjectTab implements ChatPanelOwner {
    */
   private startScript(project: ProjectInfo) {
     const text = project.devScript ?? project.devCommand ?? ''
-    if (project.custom) return promptText(text, MAX_START_COMMAND)
-    return promptText(text, undefined, packageFile(project.appDir))
+    if (project.custom) return scriptLines(text, { max: MAX_START_COMMAND })
+    return scriptLines(text, { file: packageFile(project.appDir) })
   }
 
   /** "postinstall: patch-package", an install script for the trust prompt, as `startScript`. */
   private installScript(project: ProjectInfo, now: CurrentScripts, key: string) {
     // The app's own are keyed "folder: name" (`installScriptsOf`); the root's by name alone.
     const file = packageFile(key.includes(': ') ? project.appDir : null)
-    return `${promptName(key)}: ${promptText(now.installs[key] ?? '', undefined, file)}`
+    return scriptLines(now.installs[key] ?? '', { label: `${promptName(key)}: `, file })
   }
 
   /** "bun run dev in apps/web", project text cleaned up. */

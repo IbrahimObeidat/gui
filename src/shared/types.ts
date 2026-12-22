@@ -260,8 +260,18 @@ export interface SetupConsent {
   action: 'install' | 'start' | 'trust'
   /** A trusted project whose scripts changed since the user agreed to them */
   changed: boolean
-  /** What runs, cleaned up and cut short (`promptText`), behind the card's disclosure */
-  details: string
+  /** What runs, in order, behind the card's disclosure */
+  details: ConsentLine[]
+}
+
+/**
+ * One line of what the setup card says will run: Gui's own words, or the project's script they
+ * lead to. Main says which, since a script is the project's to write and can read like Gui's.
+ */
+export interface ConsentLine {
+  text: string
+  /** The project's script, cleaned up and cut short (main/trust.ts `scriptLines`) */
+  script?: boolean
 }
 
 export interface RecentProject {

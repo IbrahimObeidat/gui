@@ -12,6 +12,7 @@ import { DEVICE_NAMES, type DeviceKind, type DeviceState } from '../../../shared
 import type { StartForm } from '../../../shared/ipc'
 import { IS_MAC, THIS_COMPUTER, YOUR_COMPUTER } from '../../../shared/platform'
 import {
+  type ConsentLine,
   frameLabel,
   type ProjectInfo,
   type ProjectSetup,
@@ -689,7 +690,7 @@ interface SetupCardProps {
    */
   note?: string
   /** What agreeing runs (main/tab.ts `confirmScripts`), behind its own toggle */
-  whatRuns?: string
+  whatRuns?: ConsentLine[]
   actions?: ReactNode
   /** What there is to choose from, as a List under the message */
   children?: ReactNode
@@ -726,7 +727,7 @@ function SetupCard({
       </Message>
       {children}
       <SetupLines env={env ?? null} start={start ?? null} />
-      {whatRuns && <WhatRuns text={whatRuns} />}
+      {whatRuns && <WhatRuns lines={whatRuns} />}
       {note && <TechnicalDetails text={note} />}
     </>
   )
@@ -747,12 +748,11 @@ function SetupCard({
 }
 
 /**
- * What agreeing to start a project runs, as main wrote it (`confirmScripts`), one click away:
- * its sentences as text and the scripts they introduce in mono. A sentence is main's, starting
- * with a capital and ending in a stop; any other line is a project's script ("next dev",
- * "postinstall: patch-package"). Drawn differently only: every word is there, as main said it.
+ * What agreeing to start a project runs, one click away: Gui's sentences as text, and the
+ * project's scripts they lead to in mono. Main says which is which (`ConsentLine`), so a script
+ * worded like one of Gui's sentences still shows as the script it is.
  */
-function WhatRuns({ text }: { text: string }) {
+function WhatRuns({ lines }: { lines: ConsentLine[] }) {
   const [open, setOpen] = useState(false)
   const reveal = useReveal(open)
   return (
@@ -767,33 +767,25 @@ function WhatRuns({ text }: { text: string }) {
             'flex w-full select-text flex-col gap-2 pl-4 text-small text-pretty wrap-anywhere',
           )}
         >
-          {text.split(/\n{2,}/).map((paragraph, index) => (
-            // Paragraphs in main's order, which never changes while it's shown.
-            // biome-ignore lint/suspicious/noArrayIndexKey: see above
-            <div key={index} className="flex flex-col gap-0.5">
-              {paragraph.split('\n').map((line, at) =>
-                SENTENCE.test(line) ? (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: as the paragraphs
-                  <p key={at} className="text-muted">
-                    {line}
-                  </p>
-                ) : (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: as the paragraphs
-                  <code key={at} className="whitespace-pre-wrap font-mono text-fg">
-                    {line}
-                  </code>
-                ),
-              )}
-            </div>
-          ))}
+          {lines.map((line, index) =>
+            line.script ? (
+              // In main's order, which never changes while it's shown.
+              // biome-ignore lint/suspicious/noArrayIndexKey: see above
+              <code key={index} className="whitespace-pre-wrap font-mono text-fg">
+                {line.text}
+              </code>
+            ) : (
+              // biome-ignore lint/suspicious/noArrayIndexKey: as the scripts
+              <p key={index} className="text-muted">
+                {line.text}
+              </p>
+            ),
+          )}
         </div>
       )}
     </div>
   )
 }
-
-/** One of main's sentences in What runs: a capital, a space, and a stop or a colon at the end. */
-const SENTENCE = /^[A-Z].* .*[.:?]$/
 
 /**
  * The env file and the start command, as quiet lines lined up with the message: what it is,
