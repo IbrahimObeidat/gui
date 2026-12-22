@@ -1,13 +1,15 @@
-import type { WebContents } from 'electron'
+import type { Input, WebContents } from 'electron'
 
 /** How long a page has to answer, in each of its waits (`watchForFreeze`). */
 const ANSWER_MS = 2000
 /**
- * Waits a page may go unanswered before it's ended whatever it's doing (30 s): one that
- * computes that long without a break is likely in an endless loop. Also how long after the
- * machine wakes, or Gui's GPU process goes away, that a page that's only waiting is given.
+ * Waits a page may go unanswered before it's ended whatever it's doing (32 s): one that
+ * computes that long without a break is likely in an endless loop. A little more than the
+ * 30 s Windows gives an app to hand over what was copied from it, which holds the page it's
+ * pasted into. Also how long after the machine wakes, or Gui's GPU process goes away, that a
+ * page that's only waiting is given.
  */
-const MOST_WAITS = 15
+const MOST_WAITS = 16
 /** Of one core, over a wait: a page that used this much is busy, not stuck. */
 const BUSY_PAGE = 0.1
 /**
@@ -39,8 +41,8 @@ export interface Disturbance {
 
 /** How a page that stopped answering looked when it was ended, for its crash report. */
 export interface Unanswered {
-  /** What it was asked after: it got the keyboard, a key, or a click */
-  asked: 'keyboard' | 'key' | 'click'
+  /** What it was asked after: it got the keyboard, a key, a click, or was pasted into */
+  asked: 'keyboard' | 'key' | 'click' | 'paste'
   /**
    * busy: it kept computing. waiting: it sat idle while Gui's main or GPU process worked,
    * which it may have been waiting on. idle: it sat idle, and so did they. unknown: its CPU
@@ -59,6 +61,8 @@ export interface Unanswered {
 }
 
 export interface PageWatch {
+  /** Waits in a row a page may sit idle before it's ended */
+  patience: number
   /** Takes down where the page's process stands, before it's ended */
   trace(pid: number): Promise<void>
   /** Ends the process and loads the page again */
@@ -117,6 +121,17 @@ export function stoppedResponding({ asked, state, ms, page, rest, heldUp, after 
 }
 
 /**
+ * Ctrl+V or ⌘V, with Shift (on a Mac ⌥⇧) for plain text, or Shift+Insert. V is told by its key's
+ * place too, as an Arabic layout, say, has another letter there. With Alt alone it's Voice mode.
+ */
+export function isPaste({ type, key, code, control, meta, shift, alt }: Input) {
+  if (type !== 'keyDown') return false
+  if (key === 'Insert') return shift
+  const v = code === 'KeyV' || key.toLowerCase() === 'v'
+  return v && (control || meta) && (shift || !alt)
+}
+
+/**
  * Notices when one of Gui's own pages freezes. A page can lock up for good inside Chromium with
  * nothing running in it: it shows its last frame and ignores every click and key, and another
  * tab and back doesn't help. (The chat has, as a pick handed it the keyboard.) Chromium says so
@@ -124,16 +139,19 @@ export function stoppedResponding({ asked, state, ms, page, rest, heldUp, after 
  * after the user turns to it: it got the keyboard, a key, or a click.
  *
  * Not answering isn't enough to end it: a page may only be busy (a long chat drawn on a slow
- * laptop), or waiting on Gui's main or GPU process. One whose process sits idle for two waits
- * in a row, while those do too, is stuck, and is ended at once. One that keeps computing, or
- * waits while Gui works, is given until `MOST_WAITS`. So is one asked just after the machine
- * wakes, or Gui's GPU process goes away, as a page comes back from those slowly.
+ * laptop), or waiting on Gui's main or GPU process. One whose process sits idle for `patience`
+ * waits in a row, while those do too, is stuck, and is ended at once. One that keeps computing,
+ * or waits while Gui works, is given until `MOST_WAITS`. So is one asked just after the machine
+ * wakes, or Gui's GPU process goes away, as a page comes back from those slowly, and one just
+ * pasted into, which waits for the app the text was copied from.
  */
 export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_MS) {
   const now = watch.now ?? Date.now
   let asking = false
   /** Loads the page started: one that loads again meanwhile can't answer what was asked */
   let loads = 0
+  /** When it was last pasted into */
+  let pastedAt = Number.NEGATIVE_INFINITY
 
   const ask = async (by: Unanswered['asked']) => {
     // What was just asked of it may be what freezes it.
@@ -143,6 +161,8 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
     const pid = wc.getOSProcessId()
     const loadsAsked = loads
     const asked = now()
+    // Told by when, not by what had it asked: Ctrl alone has a page asked, and V follows.
+    const pasted = asked - pastedAt < wait
     let answered = false
     const answer = wc.mainFrame
       .executeJavaScript('0')
@@ -163,7 +183,7 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
     let before: readonly ProcessCpu[] | null = null
     let waited = 0
     let fair = 0
-    let inRow = 0
+    let idle = 0
     let heldUp = 0
     for (;;) {
       const started = now()
@@ -174,26 +194,26 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
       const seen = look(pid, before, latest, took)
       before = latest
       // A wait that ran long is main or the whole machine held up (it slept): the answer may
-      // be waiting behind it, so it doesn't count, and the next two have to. Held up that
+      // be waiting behind it, so it doesn't count, and the next ones have to. Held up that
       // often, it can't be told; it's asked again when turned to.
       if (took > wait * 1.5) {
-        inRow = 0
+        idle = 0
         if (++heldUp >= MOST_WAITS) return
         continue
       }
-      inRow++
+      idle = seen.state === 'busy' || seen.state === 'waiting' ? 0 : idle + 1
       fair++
       waited += took
       const disturbed = watch.disturbance()
       const shaken = disturbed !== null && disturbed.at > asked - MOST_WAITS * wait
       const calm = !disturbed || now() - disturbed.at > MOST_WAITS * wait
-      const stuck = inRow >= 2 && calm && (seen.state === 'idle' || seen.state === 'unknown')
+      const stuck = idle >= watch.patience && calm && !pasted
       if (!stuck && fair < MOST_WAITS) continue
       // A moment for an answer behind the last wait: on Windows and Linux, nothing is traced.
       await Promise.all([watch.trace(pid), Promise.race([answer, sleep(wait / 8)])])
       if (answered || gone()) return
       const after = shaken ? disturbed.by : null
-      watch.revive({ asked: by, ...seen, ms: waited, heldUp, after })
+      watch.revive({ asked: pasted ? 'paste' : by, ...seen, ms: waited, heldUp, after })
       return
     }
   }
@@ -211,8 +231,22 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
     loads++
   })
   wc.on('focus', () => turnedTo('keyboard'))
-  wc.on('before-input-event', () => turnedTo('key'))
+  wc.on('before-input-event', (_event, input) => {
+    if (isPaste(input)) pastedAt = now()
+    turnedTo('key')
+  })
   wc.on('before-mouse-event', (_event, mouse) => {
     if (mouse.type === 'mouseDown') turnedTo('click')
   })
+  // Gui's menus paste through these, and no key comes: the one it draws on Linux
+  // (popup-menu.ts), and the system's on Windows, where Paste is Electron's own. The Mac's
+  // menus paste by themselves, which nothing here hears (⌘V is a key).
+  for (const paste of ['paste', 'pasteAndMatchStyle'] as const) {
+    const run = wc[paste].bind(wc)
+    wc[paste] = () => {
+      pastedAt = now()
+      turnedTo('click')
+      run()
+    }
+  }
 }

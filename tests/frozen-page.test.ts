@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
-import type { WebContents } from 'electron'
+import type { Input, WebContents } from 'electron'
 import {
   type Disturbance,
+  isPaste,
   look,
   type ProcessCpu,
   stoppedResponding,
@@ -12,27 +13,43 @@ import {
 
 const WAIT = 20
 /** Waits before a page is ended whatever it's doing (frozen-page.ts) */
-const MOST_WAITS = 15
+const MOST_WAITS = 16
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 /** Past the moment before a page is asked, two waits, and its trace. */
 const settled = () => sleep(WAIT * 5)
 /** Past every wait a page can be given. */
-const longest = () => sleep(WAIT * (MOST_WAITS + 4))
+const longest = () => sleep(WAIT * (MOST_WAITS + 8))
+
+const press = (key: string, code: string, held: Partial<Input> = {}) =>
+  ({
+    type: 'keyDown',
+    key,
+    code,
+    control: false,
+    meta: false,
+    shift: false,
+    alt: false,
+    ...held,
+  }) as Input
+const CTRL = press('Control', 'ControlLeft', { control: true })
+const CTRL_V = press('v', 'KeyV', { control: true })
 
 /**
- * A page that answers after `delay`, or never. While `busy`, its process computes flat out;
- * while `mainBusy`, Gui's main process does. The watchdog's clock runs at half speed, so a
- * timer the test machine runs late doesn't count as main held up; `jump` moves it on.
+ * A page that answers after `delay`, or never, and is ended after `patience` idle waits. While
+ * `busy`, its process computes flat out; while `mainBusy`, Gui's main process does. The
+ * watchdog's clock runs at half speed, so a timer the test machine runs late doesn't count as
+ * main held up; `jump` moves it on.
  */
-function page(delay = 0) {
+function page(delay = 0, patience = 2) {
   const state = {
     delay,
     pid: 1,
     loading: false,
     devTools: false,
     asked: 0,
-    /** Times the watchdog read Gui's processes */
+    /** Times the watchdog read Gui's processes: once after each wait */
     read: 0,
+    pasted: 0,
     busy: false,
     mainBusy: false,
     /** CPU times can't be read */
@@ -67,10 +84,17 @@ function page(delay = 0) {
         return state.delay === Infinity ? new Promise(() => undefined) : sleep(state.delay)
       },
     },
+    paste: () => {
+      state.pasted++
+    },
+    pasteAndMatchStyle: () => {
+      state.pasted++
+    },
   })
   watchForFreeze(
     wc as unknown as WebContents,
     {
+      patience,
       trace: async (pid) => {
         log.push(`trace ${pid}`)
         state.tracing()
@@ -114,7 +138,8 @@ test('a page that answers is left alone, and its processes are never read', asyn
 
 test.each([
   ['the keyboard', 'keyboard', 'focus', undefined],
-  ['a key', 'key', 'before-input-event', { type: 'keyDown' }],
+  ['a key', 'key', 'before-input-event', press('a', 'KeyA')],
+  ['Ctrl alone', 'key', 'before-input-event', CTRL],
   ['a click', 'click', 'before-mouse-event', { type: 'mouseDown' }],
 ] as const)(
   'a page that sits idle is traced and revived once it gets %s',
@@ -137,6 +162,99 @@ test.each([
     expect(log).toEqual(['trace 1', 'revive'])
   },
 )
+
+test.each([2, 5])('an idle page is ended once it missed %i waits in a row', async (patience) => {
+  const { wc, state, log, ended, stop } = page(Infinity, patience)
+  wc.emit('focus')
+  await longest()
+  stop()
+  expect(log).toEqual(['trace 1', 'revive'])
+  expect(state.read).toBe(patience)
+  expect(ended).toEqual([expect.objectContaining({ state: 'idle' })])
+})
+
+test('waits a page spent computing are not ones it sat idle', async () => {
+  const { wc, state, log, stop } = page(Infinity, 5)
+  state.busy = true
+  wc.emit('focus')
+  await sleep(WAIT * 4.5)
+  state.busy = false
+  await longest()
+  stop()
+  expect(log).toEqual(['trace 1', 'revive'])
+  expect(state.read).toBeGreaterThan(7)
+})
+
+test.each([
+  ['Ctrl+V', CTRL_V],
+  ['⌘V', press('v', 'KeyV', { meta: true })],
+  ['Ctrl+Shift+V', press('V', 'KeyV', { control: true, shift: true })],
+  ['⌥⇧⌘V', press('◊', 'KeyV', { meta: true, shift: true, alt: true })],
+  ['Ctrl+V on an Arabic layout', press('ر', 'KeyV', { control: true })],
+  ['Ctrl+V on Dvorak', press('v', 'Period', { control: true })],
+  ['Shift+Insert', press('Insert', 'Insert', { shift: true })],
+])('%s is a paste', (_keys, input) => {
+  expect(isPaste(input)).toBe(true)
+})
+
+test.each([
+  ['V', press('v', 'KeyV')],
+  ['Ctrl', CTRL],
+  ['Ctrl+C', press('c', 'KeyC', { control: true })],
+  ['Ctrl+Insert, which copies', press('Insert', 'Insert', { control: true })],
+  ['⌥⌘V, Voice mode', press('√', 'KeyV', { meta: true, alt: true })],
+  ['V let go', { ...CTRL_V, type: 'keyUp' }],
+])('%s is not a paste', (_keys, input) => {
+  expect(isPaste(input)).toBe(false)
+})
+
+test('a page just pasted into is given the longest wait, however idle', async () => {
+  const answers = page(WAIT * 10)
+  answers.wc.emit('before-input-event', {}, CTRL_V)
+  await sleep(WAIT * 14)
+  answers.stop()
+  expect(answers.log).toEqual([])
+
+  const frozen = page(Infinity)
+  frozen.wc.emit('before-input-event', {}, CTRL_V)
+  await longest()
+  frozen.stop()
+  expect(frozen.log).toEqual(['trace 1', 'revive'])
+  expect(frozen.state.read).toBe(MOST_WAITS)
+  expect(frozen.ended).toEqual([expect.objectContaining({ asked: 'paste', state: 'idle' })])
+})
+
+test('a paste counts until the page is asked, whatever had it asked', async () => {
+  // Ctrl has it asked in a moment; V comes before that.
+  const pasted = page(Infinity)
+  pasted.wc.emit('before-input-event', {}, CTRL)
+  pasted.wc.emit('before-input-event', {}, CTRL_V)
+  await longest()
+  pasted.stop()
+  expect(pasted.state.asked).toBe(1)
+  expect(pasted.ended).toEqual([expect.objectContaining({ asked: 'paste' })])
+
+  // Asked, and only then pasted into: it isn't the paste that holds it.
+  const already = page(Infinity)
+  already.wc.emit('focus')
+  await sleep(WAIT)
+  already.wc.emit('before-input-event', {}, CTRL_V)
+  await settled()
+  already.stop()
+  expect(already.state.read).toBe(2)
+  expect(already.ended).toEqual([expect.objectContaining({ asked: 'keyboard' })])
+})
+
+test('a paste from a menu is heard, and has the page asked', async () => {
+  for (const paste of ['paste', 'pasteAndMatchStyle'] as const) {
+    const { wc, state, ended, stop } = page(Infinity)
+    wc[paste]()
+    expect(state.pasted).toBe(1)
+    await longest()
+    stop()
+    expect(ended).toEqual([expect.objectContaining({ asked: 'paste' })])
+  }
+})
 
 test('the pointer moving over a page asks nothing', async () => {
   const { wc, state, stop } = page(Infinity)

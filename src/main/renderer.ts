@@ -94,6 +94,9 @@ function keepAlive(wc: WebContents) {
     })
   })
   watchForFreeze(wc, {
+    // On the Mac, a page that sat idle was locked up for good. On Windows and Linux one may only
+    // be waiting on the system (its sound, say), and comes back by itself.
+    patience: IS_MAC ? 2 : 5,
     trace: traceProcess,
     revive: (unanswered) => {
       if (!mayReload()) return
