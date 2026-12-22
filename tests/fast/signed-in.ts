@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 // Isolated process, run by tests/signed-in.test.ts with `bun test`: account.ts's Electron,
 // browser, usage data and account service are stand-ins here, and a run keeps the first
-// stand-ins it loads. Nothing leaves the machine: the service is a fake `fetch`, and the
+// stand-ins it loads. Nothing leaves the machine: the service is a fake `net.fetch`, and the
 // browser coming back is a request to Gui's own loopback port.
 //
 // `signed_in` is sent once each time a Gui sign-in the user started ends, and never for
@@ -44,7 +44,8 @@ const waitOpened = (count: number) =>
   })
 
 mock.module('electron', () => ({
-  app: { isPackaged: false, getPath: () => userData },
+  app: { isPackaged: false, getPath: () => userData, getVersion: () => '1.2.3' },
+  net: { fetch: (url: string, init: RequestInit) => service(url, init) },
   safeStorage: {
     isEncryptionAvailable: () => encryption,
     getSelectedStorageBackend: () => backend ?? (encryption ? 'gnome_libsecret' : 'unknown'),
@@ -80,27 +81,31 @@ mock.module('../../src/main/atomic-file', () => ({
 const SERVICE = 'http://127.0.0.1:9'
 process.env.GUI_ACCOUNTS_URL = SERVICE
 
-/** How the fake service answers: per path, a status and body. */
-let answers: Record<string, () => { status: number; body: unknown }> = {}
+/** How the fake service answers: per path, a status and body, or what `net.fetch` itself gives. */
+type Answer = { status: number; body: unknown } | Response
+let answers: Record<string, (init: RequestInit) => Answer | Promise<Answer>> = {}
+/** Every call, as Gui handed it to Electron */
+const calls: { path: string; init: RequestInit }[] = []
 /** The loopback port Gui asked the service to send the browser back to */
 let port = 0
 /** How long the next attempt lasts */
 let lasts = 60_000
-const realFetch = globalThis.fetch
-globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-  const url = new URL(String(input))
-  if (url.origin !== SERVICE) return realFetch(input, init)
-  const body = init?.body ? JSON.parse(String(init.body)) : {}
-  if (url.pathname === '/auth/start') port = body.port
-  const answer = answers[url.pathname]?.() ?? { status: 404, body: { error: 'Not found' } }
+async function service(input: string, init: RequestInit) {
+  const { origin, pathname: path } = new URL(input)
+  expect(origin).toBe(SERVICE)
+  calls.push({ path, init })
+  const body = init.body ? JSON.parse(String(init.body)) : {}
+  if (path === '/auth/start') port = body.port
+  const answer = (await answers[path]?.(init)) ?? { status: 404, body: { error: 'Not found' } }
+  if (answer instanceof Response) return answer
   return new Response(JSON.stringify(answer.body), { status: answer.status })
-}) as typeof fetch
+}
 
 const account = await import('../../src/main/account')
 const { NO_KEYRING } = await import('../../src/main/secure-storage')
 
 /** The browser comes back to Gui's loopback port with a code. */
-const comeBack = () => realFetch(`http://127.0.0.1:${port}/callback?code=one-time`)
+const comeBack = () => fetch(`http://127.0.0.1:${port}/callback?code=one-time`)
 const results = () =>
   tracked.map(({ event, props }) => {
     expect(event).toBe('signed_in')
@@ -112,6 +117,7 @@ beforeEach(async () => {
   rmSync(join(userData, 'github-session'), { force: true })
   tracked.length = 0
   opened.length = 0
+  calls.length = 0
   onOpened = null
   onEncrypt = null
   beforeReplace = null
@@ -306,4 +312,39 @@ test('on Linux with no keyring running, a sign-in cancelled or failed keeps noth
   expect(account.accountState().signedIn).toBe(false)
   expect(await account.savedSession()).toBeNull()
   expect(readdirSync(userData)).toEqual([])
+})
+
+/** What a sign-in fails with when the service, asked to start one, answers like this. */
+async function failure(answer: (typeof answers)[string]) {
+  answers['/auth/start'] = answer
+  const error = await account.signIn().catch((reason: Error) => reason)
+  if (!(error instanceof Error)) throw new Error('It signed in')
+  return error
+}
+
+test('every call keeps the token to the service, and says only that it is Gui', async () => {
+  const signing = account.signIn()
+  await waitOpened(1)
+  await comeBack()
+  await signing
+  await account.getAccount()
+  // No cookies either way, nothing cached, and never on to another address.
+  for (const { init } of calls)
+    expect(init).toMatchObject({ credentials: 'omit', cache: 'no-store', redirect: 'error' })
+  const own = { 'Content-Type': 'application/json', 'User-Agent': 'Gui/1.2.3' }
+  expect(calls.map(({ path, init }) => [path, init.method, init.headers])).toEqual([
+    ['/auth/start', 'POST', own],
+    ['/auth/token', 'POST', { ...own, Authorization: 'Bearer attempt-token' }],
+    ['/account', 'GET', { ...own, Authorization: 'Bearer session-token' }],
+  ])
+})
+
+test('what the service answers with a status is still its own error', async () => {
+  const refused = await failure(() => ({ status: 429, body: { error: 'Too many. Wait a bit.' } }))
+  expect(refused).toBeInstanceOf(account.AccountError)
+  expect(refused).toMatchObject({ status: 429, message: 'Too many. Wait a bit.' })
+  // Cloudflare's page while the service is down
+  const down = await failure(() => new Response('<!doctype html>', { status: 502 }))
+  expect(down).toBeInstanceOf(account.AccountError)
+  expect(down).toMatchObject({ status: 502, message: 'Couldn’t reach Gui accounts. Try again.' })
 })

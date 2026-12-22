@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
-import { app, safeStorage } from 'electron'
+import { app, net, safeStorage } from 'electron'
 import {
   type AccountErrorCode,
   type AccountProfile,
@@ -151,20 +151,30 @@ export class AccountError extends Error {
   }
 }
 
-/** A call to the account service. A session it no longer knows is forgotten here. */
+/**
+ * A call to the account service. A session it no longer knows is forgotten here. Calls go
+ * through Electron's `net`, which uses the system's proxy and the certificates the system
+ * trusts. Node's `fetch` uses neither, so on some networks it never gets out.
+ */
 export async function request<T>(
   path: string,
   token?: string | null,
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(`${serviceUrl()}${path}`, {
+  const response = await net.fetch(`${serviceUrl()}${path}`, {
     method,
+    // Unless told not to, `net` sends and keeps cookies, and caches answers.
+    credentials: 'omit',
+    cache: 'no-store',
+    // Following one would take the token along to another address.
     redirect: 'error',
     signal: AbortSignal.timeout(30_000),
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       'Content-Type': 'application/json',
+      // As the update check says it (updates.ts); Chromium's own says more about the user.
+      'User-Agent': `Gui/${app.getVersion()}`,
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
