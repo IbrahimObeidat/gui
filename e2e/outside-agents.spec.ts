@@ -20,7 +20,7 @@ import { FIXTURES, lineOf } from './helpers/fixtures'
 import { type GuiSession, standInsFile } from './helpers/session'
 import { expect, test } from './helpers/test'
 
-// "Let other agents use Gui" (Settings → Agents): an agent outside Gui reaches Gui's tools at
+// "Let other agents use Gui" (Settings → Connect): an agent outside Gui reaches Gui's tools at
 // a fixed loopback address with the token from Settings, and its calls act on the canvas open
 // in Gui's front window. Talked to over fetch, as Claude Code would: no agent, no usage.
 
@@ -515,8 +515,8 @@ exit 1
     expect(headerOff.status).toBe(403)
     expect(existsSync(serveStateFile)).toBe(false)
 
-    // Turn on "Allow over Tailscale": auto-starts serve, detects host + login, shows "Live on your tailnet",
-    // and auto-selects "Over Tailscale" for setup.
+    // Turn on "Allow over Tailscale": auto-starts serve, detects host + login, shows "Live at" its
+    // address, and auto-selects "Tailscale" for setup.
     const tsToggle = settings.getByRole('switch', { name: 'Allow over Tailscale' })
     await tsToggle.click()
     const tsOn = await settingsWhere(
@@ -537,11 +537,8 @@ exit 1
     expect(upstream.pathname).toMatch(/^\/ts\/[a-f0-9]{32}$/)
     const servePath = `${upstream.pathname}/mcp`
 
-    await expect(settings.getByText('Live on your tailnet')).toBeVisible()
-    await expect(
-      settings.getByText(`https://${fakeHost}:${port2}/mcp`, { exact: true }),
-    ).toBeVisible()
-    // Connection was auto-selected to "Over Tailscale" without needing an extra click!
+    await expect(settings.getByText(`Live at https://${fakeHost}:${port2}/mcp`)).toBeVisible()
+    // Connection was auto-selected to "Tailscale" without needing an extra click!
     const readClipboard = () => tsSession.app.evaluate(({ clipboard }) => clipboard.readText())
     await settings.getByRole('button', { name: 'Copy Tailscale setup' }).click()
     await expect

@@ -263,7 +263,7 @@ test('installs the gui command and removes the agent skill from Settings', async
     await expect(page.getByRole('heading', { level: 1, name: 'Connect' })).toBeVisible()
 
     const section = page.locator('section', {
-      has: page.getByRole('heading', { name: 'CLI' }),
+      has: page.getByRole('heading', { name: 'Command line' }),
     })
     await expect(section).toBeVisible()
     const installButton = section.getByRole('button', { name: 'Install', exact: true })
@@ -280,7 +280,7 @@ test('installs the gui command and removes the agent skill from Settings', async
     expect(existsSync(join(cliHome, '.agents', 'skills', 'open-in-gui', 'SKILL.md'))).toBe(true)
     expect(lstatSync(join(cliHome, '.claude', 'skills', 'open-in-gui')).isSymbolicLink()).toBe(true)
 
-    await expect(section.getByText('Installed', { exact: true })).toBeVisible()
+    await expect(section.getByText(/Installed at/)).toBeVisible()
     await expect(section.getByRole('button', { name: 'Reinstall', exact: true })).toBeVisible()
     const uninstallButton = section.getByRole('button', { name: 'Uninstall', exact: true })
     await expect(uninstallButton).toBeVisible()

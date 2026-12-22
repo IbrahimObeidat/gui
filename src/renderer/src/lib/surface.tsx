@@ -480,38 +480,70 @@ interface ListItemProps {
   titleId?: string
   /** A secondary line under the heading (small, muted); a PathText for paths */
   detail?: ReactNode
+  /** Before the text: an agent's or a brand's own tile (AgentIcon small) */
+  leading?: ReactNode
   /** Controls at the end of the row */
   trailing?: ReactNode
-  /** More lines under the detail: messages, errors, details toggles */
+  /**
+   * More lines under the detail: messages, errors, details toggles. They start under the text
+   * and run under the controls too, so the controls stay beside the first two lines.
+   */
   children?: ReactNode
-  /** start: trailing controls line up with the heading rather than the row's middle */
+  /** start: the tile and the controls line up with the heading rather than the lines' middle */
   align?: 'center' | 'start'
   /** Dims the heading, e.g. for something switched off */
   quiet?: boolean
 }
 
-/** A static row in a List: heading, a secondary line, trailing controls. */
+/** A ListItem's columns: the tile and the controls take what they need, the text the rest. */
+const ITEM_COLUMNS = {
+  text: 'grid-cols-[minmax(0,1fr)]',
+  leading: 'grid-cols-[auto_minmax(0,1fr)]',
+  trailing: 'grid-cols-[minmax(0,1fr)_auto]',
+  both: 'grid-cols-[auto_minmax(0,1fr)_auto]',
+} as const
+
+/** A static row in a List: a tile, heading, a secondary line, trailing controls. */
 export function ListItem({
   heading,
   titleId,
   detail,
+  leading,
   trailing,
   children,
   align = 'center',
   quiet = false,
 }: ListItemProps) {
+  const columns = leading ? (trailing ? 'both' : 'leading') : trailing ? 'trailing' : 'text'
   return (
     <li
-      className={cn('flex gap-3', ROW_INSET, align === 'center' ? 'items-center' : 'items-start')}
+      className={cn(
+        'grid gap-x-3',
+        ITEM_COLUMNS[columns],
+        ROW_INSET,
+        align === 'center' ? 'items-center' : 'items-start',
+      )}
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      {leading && <div className="flex">{leading}</div>}
+      <div className="flex min-w-0 flex-col gap-0.5">
         <div id={titleId} className={cn('flex min-w-0 items-center gap-2', quiet && 'text-muted')}>
           {heading}
         </div>
         {detail && <div className="min-w-0 text-pretty text-small text-muted">{detail}</div>}
-        {children}
       </div>
       {trailing && <div className="-my-1 flex shrink-0 items-center gap-2">{trailing}</div>}
+      {children && (
+        // 2px under the lines above, kept on the first line itself, so one that's hidden
+        // leaves no gap.
+        <div
+          className={cn(
+            'flex min-w-0 flex-col gap-0.5 *:first:mt-0.5',
+            leading ? 'col-start-2 -col-end-1' : 'col-span-full',
+          )}
+        >
+          {children}
+        </div>
+      )}
     </li>
   )
 }

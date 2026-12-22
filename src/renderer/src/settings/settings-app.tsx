@@ -67,10 +67,10 @@ export function SettingsApp() {
                 onClick={() => setSection(id)}
                 className={cn(
                   'no-drag flex h-7 w-full items-center gap-2 rounded-md px-2 text-left',
-                  'font-medium transition-[color,background-color,opacity]',
+                  'font-medium transition-opacity',
                   PRESS,
                   section === id
-                    ? 'bg-accent-soft text-accent-text'
+                    ? 'bg-selected text-fg'
                     : 'text-muted hover:bg-hover hover:text-fg',
                 )}
               >
@@ -104,7 +104,7 @@ export function SettingsApp() {
           key={section}
           className="min-h-0 flex-1 overflow-y-auto scroll-fade pl-6 scroll-stable-6"
         >
-          <div className="mx-auto flex max-w-132 flex-col gap-6 pt-2 pb-5">
+          <div className="mx-auto flex max-w-132 flex-col gap-8 pt-2 pb-5">
             {settings && section && <SectionContent section={section} settings={settings} />}
           </div>
         </div>
