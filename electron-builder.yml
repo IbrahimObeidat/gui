@@ -199,6 +199,8 @@ win:
 nsis:
   oneClick: true
   perMachine: false
+  # Installing by hand brings a deleted desktop shortcut back. An update doesn't.
+  createDesktopShortcut: always
 
 # The AppImage's static runtime opens with the FUSE 3 every current desktop has. The default
 # (0.0.0) needs libfuse2, which Ubuntu 22.04+ doesn't install, and on arm64 also libz.so, which

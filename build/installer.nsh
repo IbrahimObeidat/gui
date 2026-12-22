@@ -1,5 +1,7 @@
 # What Gui adds to electron-builder's Windows installer, which includes this file by itself.
 
+!include "Win\COM.nsh"
+
 !macro customInit
   # Quitting Gui with an update waiting starts its installer with `--updated /S` (electron-updater's
   # addQuitHandler). It removes the old version before it unpacks the new one, so it shows its
@@ -8,9 +10,46 @@
   ${if} ${isUpdated}
     SetSilent normal
   ${endIf}
+
+  Var /GLOBAL hadDesktopShortcut
+  ${if} ${FileExists} "$DESKTOP\${SHORTCUT_NAME}.lnk"
+    StrCpy $hadDesktopShortcut "true"
+  ${endIf}
+!macroend
+
+# Sets $0 to the file a shortcut opens, or to nothing if the shortcut isn't there. NSIS has no
+# instruction for that, so this asks Windows.
+!macro readShortcut SHORTCUT
+  StrCpy $0 ""
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r1 ""
+  ${if} $1 P<> 0
+    ${IUnknown::QueryInterface} $1 '("${IID_IPersistFile}", .r2)'
+    ${if} $2 P<> 0
+      ${IPersistFile::Load} $2 '("${SHORTCUT}", 0)'
+      ${IShellLink::GetPath} $1 '(.r0, ${NSIS_MAX_STRLEN}, 0, 0)'
+      ${IUnknown::Release} $2 ""
+    ${endIf}
+    ${IUnknown::Release} $1 ""
+  ${endIf}
 !macroend
 
 !macro customInstall
+  # A shortcut opened while Gui.exe is away is lost: Windows offers to delete it, with Yes as the
+  # default, or points it at the temporary folder where the old version is being deleted.
+  # electron-builder makes shortcuts only in a first install ($keepShortcuts), so here its own
+  # macros make the lost ones again: the Start menu's always, the desktop's if this installer found
+  # one. A shortcut that still opens Gui.exe stays as it is, with anything a person changed in it.
+  StrCpy $keepShortcuts "false"
+  !insertmacro readShortcut "$newStartMenuLink"
+  ${if} $0 != $appExe
+    !insertmacro addStartMenuLink $keepShortcuts
+  ${endIf}
+  !insertmacro readShortcut "$newDesktopLink"
+  ${if} $0 != $appExe
+  ${andIf} $hadDesktopShortcut == "true"
+    !insertmacro addDesktopLink $keepShortcuts
+  ${endIf}
+
   # An installer that shows its window starts Gui at its end, but whoever just quit Gui doesn't
   # want it back. Restart to Update passes --force-run.
   ${if} ${isUpdated}
