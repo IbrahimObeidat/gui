@@ -12,7 +12,7 @@ describe('preview load failures', () => {
 
   test('an unknown code still reads plainly', () => {
     expect(loadFailure('ERR_SOMETHING_NEW', 'https://example.com/a').message).toBe(
-      "Couldn't load example.com.",
+      'Couldn’t load example.com.',
     )
   })
 

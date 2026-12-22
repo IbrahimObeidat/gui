@@ -903,7 +903,7 @@ function StartCommandForm({ project, onDone }: { project: ProjectInfo; onDone: (
         label="Folder"
         htmlFor={START_FIELDS.dir}
         hint="In the project. Empty for its root."
-        error={save.error?.includes("isn't a folder") ? save.error : undefined}
+        error={save.error?.includes('isn’t a folder') ? save.error : undefined}
       >
         <Input
           {...field}
@@ -927,7 +927,7 @@ function StartCommandForm({ project, onDone }: { project: ProjectInfo; onDone: (
           onChange={(event) => setUrl(event.target.value)}
         />
       </Field>
-      {save.error && !/isn't a folder|address must/.test(save.error) && (
+      {save.error && !/isn’t a folder|address must/.test(save.error) && (
         <InlineError>{save.error}</InlineError>
       )}
       <div className="flex flex-wrap gap-2">

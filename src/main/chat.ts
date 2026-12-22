@@ -544,7 +544,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
     if (!saved) throw new Error('That chat is no longer in the archive.')
     if (this.lock) throw new Error('Wait for the agent to finish first.')
     if (!(await this.replace(saved)))
-      throw new Error("This chat couldn't be archived, so it's still open.")
+      throw new Error('This chat couldn’t be archived, so it’s still open.')
   }
 
   /** The archive copy of this chat, for the archive itself and the "archived" notice. */
@@ -603,7 +603,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
         this.patchMeta({
           ...(agentId !== this.meta.agentId ? this.agentFields(agentId) : {}),
           status: 'idle',
-          error: "This chat couldn't be archived, so it's still here.",
+          error: 'This chat couldn’t be archived, so it’s still here.',
           errorDetail: error instanceof Error ? error.message : String(error),
         })
       }
@@ -861,7 +861,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       const refusal = await withTimeout(
         agent.setConfigOption(provider.id, value),
         SETTING_TIMEOUT_MS,
-        `${this.meta.agentName} didn't answer.`,
+        `${this.meta.agentName} didn’t answer.`,
       ).then(
         () => null,
         (error: unknown) => describeError(error).message,
@@ -1528,7 +1528,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       const later = this.records.filter((r) => r.turn.index >= record.turn.index)
       await this.requireCheckpoints(
         [before, baseline?.sha ?? null, ...later.map((r) => r.before)],
-        "so it can't be undone",
+        'so it can’t be undone',
       )
       const message = `before restoring message ${record.turn.index + 1}`
       const current = await this.checkpoints.snapshot(message)
@@ -1631,7 +1631,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       // The undo left these paths as they were before its first turn.
       const first = this.records.find((r) => point.turnIds.includes(r.turn.id))
       const restored = first?.before ?? null
-      await this.requireCheckpoints([point.sha, restored], "so they can't be redone")
+      await this.requireCheckpoints([point.sha, restored], 'so they can’t be redone')
       const paths = this.restorable(point.paths)
       if (restored) {
         const current = await this.checkpoints.snapshot('before redo')
@@ -1992,12 +1992,12 @@ export class ChatController extends EventEmitter<ChatEvents> {
       this.patchMeta({ status: 'working', redoTurnIds: [] })
       // buildPrompt drops them too; the turn still runs on the text.
       if (images.length && !info.supportsImages) {
-        const what = images.length === 1 ? "image wasn't" : "images weren't"
+        const what = images.length === 1 ? 'image wasn’t' : 'images weren’t'
         this.pushItem(record, {
           kind: 'notice',
           id: randomUUID(),
           tone: 'error',
-          text: `${this.meta.agentName} can't see images, so the attached ${what} sent.`,
+          text: `${this.meta.agentName} can’t see images, so the attached ${what} sent.`,
         })
       }
       // A session command goes alone, so Gui's instructions wait for the next message.
@@ -2054,7 +2054,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
             kind: 'notice',
             id: randomUUID(),
             tone: 'info',
-            text: `${this.meta.agentName} can't see recording frames, so it gets ${clip.narration?.status === 'done' ? 'what you said, ' : ''}where the pointer was and a timeline of what happened in the page instead: timing and elements, not appearance.`,
+            text: `${this.meta.agentName} can’t see recording frames, so it gets ${clip.narration?.status === 'done' ? 'what you said, ' : ''}where the pointer was and a timeline of what happened in the page instead: timing and elements, not appearance.`,
           })
         }
       }
@@ -2338,7 +2338,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
           permissions: this.policy(),
         }),
         START_TIMEOUT_MS,
-        `${name} didn't start within a minute. Check that it's installed and signed in.`,
+        `${name} didn’t start within a minute. Check that it’s installed and signed in.`,
       )
       if (this.agent !== agent) throw new Error(`${name} was stopped while starting.`)
       this.agentInfo = info
@@ -2402,7 +2402,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       kind: 'notice',
       id: randomUUID(),
       tone: 'info',
-      text: `Started a new chat with ${this.meta.agentName}. It doesn't remember earlier messages.`,
+      text: `Started a new chat with ${this.meta.agentName}. It doesn’t remember earlier messages.`,
     })
   }
 
@@ -2441,7 +2441,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
           const models = await withTimeout(
             agent.setConfigOption(setting.id, value),
             SETTING_TIMEOUT_MS,
-            `${this.meta.agentName} didn't answer.`,
+            `${this.meta.agentName} didn’t answer.`,
           )
           if (this.agent !== agent) return
           this.sessionModels = models
@@ -2454,7 +2454,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
             kind: 'notice',
             id: randomUUID(),
             tone: 'info',
-            text: `Couldn't switch the ${key} to ${name(value)}, so this message uses ${name(setting.value)}.`,
+            text: `Couldn’t switch the ${key} to ${name(value)}, so this message uses ${name(setting.value)}.`,
             detail: describeError(error).message,
           })
         }
@@ -2485,7 +2485,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       failures = await withTimeout(
         agent.applyPermissions(policy),
         SETTING_TIMEOUT_MS,
-        `${this.meta.agentName} didn't answer.`,
+        `${this.meta.agentName} didn’t answer.`,
       )
     } catch (error) {
       failures = [describeError(error).message]
@@ -2501,7 +2501,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       kind: 'notice',
       id: randomUUID(),
       tone: 'info',
-      text: `Couldn't switch ${this.meta.agentName} to ${policy === 'ask' ? 'Ask' : 'Auto'}, so this message uses its own setting${mode ? ` (${mode})` : ''}.`,
+      text: `Couldn’t switch ${this.meta.agentName} to ${policy === 'ask' ? 'Ask' : 'Auto'}, so this message uses its own setting${mode ? ` (${mode})` : ''}.`,
       detail: failures.join('\n'),
     })
   }
@@ -2950,7 +2950,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
   private async requireCheckpoints(shas: (string | null)[], consequence: string) {
     const needed = shas.filter((sha): sha is string => sha !== null)
     if (await this.checkpoints.hasCommits(needed)) return
-    throw new Error(`Gui's saved versions are missing (was their folder deleted?), ${consequence}.`)
+    throw new Error(`Gui’s saved versions are missing (was their folder deleted?), ${consequence}.`)
   }
 
   /**
@@ -3004,7 +3004,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
    */
   private noteLeftAlone(record: TurnRecord, action: 'Undo' | 'Redo', folders: string[]) {
     if (folders.length === 0) return
-    const text = `${action} left ${folders.join(', ')} alone. Gui doesn't record folders with a git repository of their own, so it can't ${action.toLowerCase()} changes to them.`
+    const text = `${action} left ${folders.join(', ')} alone. Gui doesn’t record folders with a git repository of their own, so it can’t ${action.toLowerCase()} changes to them.`
     if (record.turn.items.some((item) => item.kind === 'notice' && item.text === text)) return
     this.pushItem(record, { kind: 'notice', id: randomUUID(), tone: 'info', text })
   }
@@ -3040,7 +3040,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
         kind: 'notice',
         id: randomUUID(),
         tone: 'error',
-        text: "Couldn't save a version, so this message can't be undone.",
+        text: 'Couldn’t save a version, so this message can’t be undone.',
         detail: describeError(error).message,
       })
       return null

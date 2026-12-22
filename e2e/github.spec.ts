@@ -237,7 +237,7 @@ test('GitHub connects to the Gui account, its repositories clone from Clone…, 
     rmSync(destination, { recursive: true })
     await privateRow.getByRole('button', { name: 'Clone…' }).click()
     await expect(privateRow.getByRole('alert')).toContainText(
-      "Couldn't clone gui-tester/private-project",
+      'Couldn’t clone gui-tester/private-project',
     )
     await expect(privateRow.getByRole('alert')).not.toContainText('test-provider-secret')
     const inspection = await session.app.evaluate(

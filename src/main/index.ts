@@ -472,7 +472,7 @@ function tabToOpenIn(target: ProjectWindow | undefined, into?: ProjectTab) {
 function openSafely(target: ProjectWindow | undefined, root: string, into?: ProjectTab) {
   openProjectIn(target, root, into).catch((error: unknown) => {
     dialog.showErrorBox(
-      "Couldn't open project",
+      'Couldn’t open project',
       error instanceof Error ? error.message : String(error),
     )
   })
@@ -563,7 +563,7 @@ async function openCanvasAt(target: ProjectWindow | undefined, root: string, int
     await tab.openBoard(root)
   } catch (error) {
     dialog.showErrorBox(
-      "Couldn't open the canvas",
+      'Couldn’t open the canvas',
       error instanceof Error ? error.message : String(error),
     )
   } finally {
@@ -577,7 +577,7 @@ async function canvasGone(target: ProjectWindow | undefined, id: string, root: s
   const options = {
     type: 'warning' as const,
     message: 'This canvas moved or was deleted',
-    detail: `There's no canvas at ${root} now. If you moved it, open it where it is with File › Open.`,
+    detail: `There’s no canvas at ${root} now. If you moved it, open it where it is with File › Open.`,
     buttons: ['Remove from Recents', 'Keep'],
     defaultId: 0,
     cancelId: 1,
@@ -624,7 +624,7 @@ async function newBoard(target: ProjectWindow | undefined) {
     await openCanvasAt(target, root)
   } catch (error) {
     dialog.showErrorBox(
-      "Couldn't make a canvas",
+      'Couldn’t make a canvas',
       error instanceof Error ? error.message : String(error),
     )
   }
@@ -647,7 +647,7 @@ async function promoteFrame(win: ProjectWindow, tab: ProjectTab, id: string) {
     openSafely(win, await createProjectFromFrame(name, folder, html, join(board.root, 'assets')))
   } catch (error) {
     dialog.showErrorBox(
-      "Couldn't make the project",
+      'Couldn’t make the project',
       error instanceof Error ? error.message : String(error),
     )
   }

@@ -215,11 +215,11 @@ export class DevServer extends EventEmitter<DevServerEvents> {
     } catch (error) {
       taken?.release()
       const message = error instanceof Error ? error.message : String(error)
-      this.write(`${ESC}[31mCouldn't start the dev server: ${message}${ESC}[0m\r\n`)
+      this.write(`${ESC}[31mCouldn’t start the dev server: ${message}${ESC}[0m\r\n`)
       this.update({
         status: 'exited',
         exitCode: null,
-        lastLine: `Couldn't start: ${message}`,
+        lastLine: `Couldn’t start: ${message}`,
         errorLine: message,
       })
       return
@@ -272,7 +272,7 @@ export class DevServer extends EventEmitter<DevServerEvents> {
     try {
       proc = this.spawn(command, cwd, env, run, true)
     } catch (error) {
-      this.print(`Couldn't run ${command}: ${error instanceof Error ? error.message : error}`)
+      this.print(`Couldn’t run ${command}: ${error instanceof Error ? error.message : error}`)
       return null
     }
     let timedOut = false

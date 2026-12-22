@@ -345,7 +345,7 @@ const CHROME_ESC_FREE = `(() => {
 /** What the setup card shows to agree to, before main gives it an id */
 type ShownConsent = Omit<SetupConsent, 'id'>
 /** One agreement covers the agent too: the card says so under what runs. */
-const AGENT_TOO = `Your agent will work in this folder too. It loads the project's own agent settings (like .claude/settings.json), which can run commands on ${YOUR_COMPUTER}. Only start projects you trust.`
+const AGENT_TOO = `Your agent will work in this folder too. It loads the project’s own agent settings (like .claude/settings.json), which can run commands on ${YOUR_COMPUTER}. Only start projects you trust.`
 /** A project trusted to run a start command set in Gui, and nothing of its own yet */
 const NOTHING_AGREED: TrustedScripts = { starts: {}, installs: null }
 /** The package.json a script is in, as the trust prompt names it: the app's folder's or the root's. */
@@ -2639,7 +2639,7 @@ export class ProjectTab implements ChatPanelOwner {
       const yes = await this.askToTrust(
         project.root,
         {
-          message: `${name}'s scripts changed`,
+          message: `${name}’s scripts changed`,
           detail: `Your agent is restarting your app. ${consentText(consent.details)}\n\nIt runs code on ${YOUR_COMPUTER}. Only start projects you trust.`,
           buttons: [
             consent.action === 'install' ? 'Install and Start' : 'Start Dev Server',
@@ -4781,7 +4781,7 @@ export class ProjectTab implements ChatPanelOwner {
       const message = error instanceof Error ? error.message : String(error)
       if (error instanceof NotPicked) return chat.setSelectionError(message)
       const what = pending?.kind === 'element' ? 'element' : 'area'
-      chat.setSelectionError(`Couldn't read that ${what}: ${message}`)
+      chat.setSelectionError(`Couldn’t read that ${what}: ${message}`)
     } finally {
       this.pendingPick = null
       this.picker.setBusy(false)
@@ -5214,7 +5214,7 @@ export class ProjectTab implements ChatPanelOwner {
       .then(openAsText)
       .catch((error: unknown) =>
         dialog.showErrorBox(
-          "Couldn't open the env file",
+          'Couldn’t open the env file',
           error instanceof Error ? error.message : String(error),
         ),
       )
@@ -5352,7 +5352,7 @@ export class ProjectTab implements ChatPanelOwner {
       } catch (error) {
         console.error('[gui] failed to clear the installed dependencies', error)
         if (current()) {
-          devServer.print("Gui couldn't record the dependency setup. Try installing again.")
+          devServer.print('Gui couldn’t record the dependency setup. Try installing again.')
           this.patchSetup({ dependencies: 'failed' })
         }
         return false
@@ -5378,7 +5378,7 @@ export class ProjectTab implements ChatPanelOwner {
       } catch (error) {
         console.error('[gui] failed to record the installed dependencies', error)
         if (current()) {
-          devServer.print("Gui couldn't record the installed dependencies. Try installing again.")
+          devServer.print('Gui couldn’t record the installed dependencies. Try installing again.')
           this.patchSetup({ dependencies: 'failed' })
         }
         return false
@@ -6267,7 +6267,7 @@ export class ProjectTab implements ChatPanelOwner {
   private attachScreenshot(png: Buffer, name: string) {
     if (!this.resources.chat) return false
     const image = nativeImage.createFromBuffer(png)
-    if (image.isEmpty()) throw new Error("Couldn't read the captured image")
+    if (image.isEmpty()) throw new Error('Couldn’t read the captured image')
     this.panel.focusChat()
     this.sendChat(Events.chatAttach, chatImage(image, name))
     return true

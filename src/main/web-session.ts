@@ -144,7 +144,7 @@ export async function takeWebSession(): Promise<WebSession> {
   // Already wiped when it was given back; again, in case anything lingered.
   if (await wipe(web)) return web
   await web.proxy.close()
-  throw new Error("Couldn't start a fresh browser session.")
+  throw new Error('Couldn’t start a fresh browser session.')
 }
 
 /**

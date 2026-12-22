@@ -441,7 +441,7 @@ test.describe('agent sees images', () => {
     expect(turn.error, 'the agent reported an error').toBeNull()
     expect(turn.status).toBe('done')
     const notices = turn.items.flatMap((item) => (item.kind === 'notice' ? [item.text] : []))
-    expect(notices.join('\n')).not.toContain("can't see images")
+    expect(notices.join('\n')).not.toContain('can’t see images')
     const answer = turn.items.flatMap((item) => (item.kind === 'text' ? [item.text] : [])).join('')
     expect(answer).toMatch(/\bred\b/i)
     expect(gitStatus(root)).toBe('')

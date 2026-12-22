@@ -247,7 +247,7 @@ export class Website {
       if (!wc.isDestroyed()) wc.off('did-fail-load', onFail)
     }
     if (this.closed) throw new Error('The website closed.')
-    if (failed) throw new Error(`Couldn't open ${url}: ${failed}`)
+    if (failed) throw new Error(`Couldn’t open ${url}: ${failed}`)
     this.markPainted()
     await sleep(SETTLE_MS)
     return this.url
