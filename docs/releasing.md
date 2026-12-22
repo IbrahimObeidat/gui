@@ -18,7 +18,7 @@ An installed copy follows the channel of its own version: `0.1.0-alpha.N` reads 
 
 ## Crash reports
 
-Official releases send crash reports (`src/main/crash-reports.ts`): uncaught errors in main, errors that stop one of Gui's windows drawing, and crashed renderer and helper processes, with home folders removed from paths. They go to `usegui.com/crash`, which keeps them in the `gui-www` D1 database; `bun run --cwd www crashes` lists the last 7 days. **Settings → Account → Send crash reports** turns them off, and builds from source never send them.
+Official releases send crash reports (`src/main/crash-reports.ts`): uncaught errors in main, errors that stop one of Gui's windows drawing, crashed renderer and helper processes, and pages that stopped responding or stood still for some seconds (`src/main/frozen-page.ts`), with home folders removed from paths. They go to `usegui.com/crash`, which keeps them in the `gui-www` D1 database; `bun run --cwd www crashes` lists the last 7 days. **Settings → Account → Send crash reports** turns them off, and builds from source never send them.
 
 ## Signing and the runAsNode fuse
 
