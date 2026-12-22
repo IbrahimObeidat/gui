@@ -1118,7 +1118,7 @@ test('remote preview Design-mode picks auto-open inline notes, edit cleanly, and
       timeoutSeconds: 1,
     })
     expect(afterRead.isError).toBe(false)
-    expect(afterRead.text).toContain('No feedback sent within 1s.')
+    expect(afterRead.text).toContain('No feedback sent within 1s')
     expect((await session.state()).remote?.pickedCount).toBe(1)
 
     // Click the note pill to edit the note, press Enter -> gui_selection returns the updated note.
