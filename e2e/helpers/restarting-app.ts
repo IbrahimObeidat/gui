@@ -9,12 +9,17 @@ export interface Away {
   hangUp?: number
 }
 
+interface RestartingApp extends Away {
+  /** It takes the preview's requests and never answers them, as a slow first compile does. */
+  holds?: boolean
+}
+
 // Bun's server, which says where it is as dev servers do. When the command says so, it goes
 // away with the preview's first request unanswered, as a dev server restarting just then does:
 // Gui's own look at it, which comes first, is answered (and isn't a browser's). It goes away
 // again whenever /away?closed=…&hangup=… asks. Its page counts the pages it answered.
 const SERVER = `
-const [closed = 0, hangUp = 0] = process.argv.slice(2).map(Number)
+const [closed = 0, hangUp = 0, holds = 0] = process.argv.slice(2).map(Number)
 let answered = 0
 let leaving = closed > 0 || hangUp > 0
 let server = null
@@ -43,7 +48,9 @@ const serve = (port) => {
         away(Number(searchParams.get('closed') ?? 0), Number(searchParams.get('hangup') ?? 0))
         return new Response('away')
       }
-      if (leaving && request.headers.get('user-agent')?.includes('Chrome/')) {
+      const browser = request.headers.get('user-agent')?.includes('Chrome/')
+      if (holds && browser) return new Promise(() => {})
+      if (leaving && browser) {
         leaving = false
         away(closed, hangUp)
         return new Promise(() => {})
@@ -64,11 +71,14 @@ console.log('Local: ' + server.url)
  * (Vite reloading its config, `node --watch` after an edit), for as long as `away` says, just
  * as the preview first loads its page. Write it before the project opens.
  */
-export function restartingApp(root: string, { closed = 0, hangUp = 0 }: Away = {}) {
+export function restartingApp(
+  root: string,
+  { closed = 0, hangUp = 0, holds = false }: RestartingApp = {},
+) {
   writeFileSync(join(root, 'server.js'), SERVER)
   const file = join(root, 'package.json')
   const pkg = JSON.parse(readFileSync(file, 'utf8'))
-  pkg.scripts.dev = `bun server.js ${closed} ${hangUp}`
+  pkg.scripts.dev = `bun server.js ${closed} ${hangUp} ${holds ? 1 : 0}`
   writeFileSync(file, JSON.stringify(pkg, null, 2))
 }
 

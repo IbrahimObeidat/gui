@@ -746,6 +746,11 @@ export class ProjectTab implements ChatPanelOwner {
    */
   private loadFailed = false
   /**
+   * The page on its way is from a run of the app's server that's over (`dropAppLoad`): its
+   * failing isn't news.
+   */
+  private loadDropped = false
+  /**
    * The app's page, which nothing answered as its server restarted, waited for (app-wait.ts):
    * the preview loads it once the app answers, saying it couldn't only after GIVE_UP_MS.
    */
@@ -3081,8 +3086,7 @@ export class ProjectTab implements ChatPanelOwner {
 
   private onDevServer(state: DevServerState) {
     this.sendPhoneUrl(state)
-    // Stopped, or starting over: the page the preview waited for won't come from this run.
-    if (state.status !== 'running') this.endAppWait()
+    if (state.status !== 'running') this.dropAppLoad()
     const held = this.heldExit
     if (held?.generation === this.resources.generation && state.status === 'exited') {
       held.state = state
@@ -3552,6 +3556,20 @@ export class ProjectTab implements ChatPanelOwner {
   }
 
   /**
+   * The app's server stopped, or starts over: if the app's page isn't on screen yet (it's on its
+   * way, waited for, or failed), it won't come from that run. The canvas says how the server is
+   * doing, rather than that the app couldn't load.
+   */
+  private dropAppLoad() {
+    this.endAppWait()
+    const { url, visible, error } = this.state.preview
+    if (this.state.devServer.status !== 'running' || visible) return
+    if (!url || !this.isAppPage(url)) return
+    this.loadDropped = this.preview.webContents.isLoading()
+    if (error) this.patchPreview({ error: null })
+  }
+
+  /**
    * Once a load in the preview is over, and Gui done waiting for an app whose server was
    * restarting (app-wait.ts): why the page isn't there, for the agent, or null when it is.
    */
@@ -3563,7 +3581,7 @@ export class ProjectTab implements ChatPanelOwner {
       return `Nothing is answering at ${new URL(url).host} yet, so the page isn't loaded. Gui loads it in the preview once the app answers; dev_server_logs shows what its server is doing.`
     }
     if (error) return `The page didn't load: ${error.message}`
-    if (outcome === 'ended') {
+    if (outcome === 'ended' || this.loadDropped) {
       return "The page didn't load. dev_server_logs shows what the app's server is doing."
     }
     return null
@@ -3597,6 +3615,7 @@ export class ProjectTab implements ChatPanelOwner {
     wc.on('did-start-navigation', (event) => {
       if (!activeWc() || !event.isMainFrame || event.isSameDocument) return
       this.loadFailed = false
+      this.loadDropped = false
       // Somewhere else (Back, a link): the page the preview waited for isn't wanted any more.
       if (event.url !== this.appWait.url) this.endAppWait()
       // An edit in place goes with its page.
@@ -3649,6 +3668,8 @@ export class ProjectTab implements ChatPanelOwner {
       // -3 is ERR_ABORTED, which fires for superseded navigations.
       if (!activeWc() || !isMainFrame || code === -3 || url === this.reloadingFrame) return
       this.loadFailed = true
+      // Its server was stopped, or started over, meanwhile: the canvas says so.
+      if (this.loadDropped) return
       // Nothing answered at the app's own address while its server runs: it's restarting, most
       // likely, so the preview waits for it (app-wait.ts) and the page stays on its way.
       if (nothingAnswered(description) && this.waitsForApp(url)) {

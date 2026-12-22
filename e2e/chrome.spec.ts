@@ -579,8 +579,10 @@ test('the wait for an app’s page ends when its server stops or its tab closes'
   // Longer than Gui's slowest look at a port it's waiting on.
   const afterwards = 4_000
 
-  // Stopped from Gui: the card says so, and something answering there later isn't loaded.
+  // Stopped from Gui once the message shows: the card says it isn't running instead, and
+  // something answering there later isn't loaded.
   let server = await waitFor(() => waitingForPage(session), 'Gui to wait for the page')
+  await expect(canvas.getByText('Your app couldn’t load')).toBeVisible({ timeout: 15_000 })
   await session.chrome.evaluate(() => window.gui.stopDevServer())
   await expect(canvas.getByText('Your app isn’t running')).toBeVisible()
   expect(await requestsAt(server.url ?? '', afterwards)).toBe(0)
@@ -605,6 +607,40 @@ test('the wait for an app’s page ends when its server stops or its tab closes'
     return state.tabs.length === 1 && !state.project
   }, 'the tab to close')
   expect(await requestsAt(server.url ?? '', afterwards)).toBe(0)
+})
+
+test('an app stopped or restarted while its page is on its way never says it couldn’t load', async ({
+  launch,
+}) => {
+  const session = await launch({ fixture: 'vite', open: 'recent' })
+  const { root } = session.fixture
+  restartingApp(root, { holds: true })
+  await session.chrome.evaluate(recordPreview)
+  await session.chrome.evaluate((path) => window.gui.openRecent(path), root)
+  const onItsWay = () =>
+    waitFor(async () => {
+      const { devServer, preview } = await session.state()
+      return devServer.status === 'running' && preview.loading ? devServer.url : null
+    }, 'the page to be on its way')
+  const canvas = session.chrome.getByRole('main')
+
+  await onItsWay()
+  await session.chrome.evaluate(() => window.gui.stopDevServer())
+  await expect(canvas.getByText('Your app isn’t running')).toBeVisible()
+  await waitFor(async () => !(await session.state()).preview.loading, 'nothing to be loading')
+
+  await session.chrome.evaluate(() => window.gui.startDevServer())
+  const before = await onItsWay()
+  await session.chrome.evaluate(() => window.gui.restartDevServer())
+  await waitFor(async () => {
+    const { devServer } = await session.state()
+    return devServer.status !== 'running' || devServer.url !== before
+  }, 'the server to start over')
+  await onItsWay()
+  await sleep(500)
+  // The first load's failure, or the second's, came as its server went: never as an error.
+  const seen = await recordedPreview(session)
+  expect(seen.filter((shown) => shown.error)).toEqual([])
 })
 
 test('⌘B shows and hides the chat; ⌘L puts the cursor in its message box', async ({ launch }) => {
