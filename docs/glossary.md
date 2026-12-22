@@ -29,7 +29,7 @@ One word per concept, in every user-facing string. Code names can differ (`board
 | Design mode | Select element, selection mode, picking (as the mode's name) | toolbar tooltip, View menu ("Design Mode"), chat bubble ("Exits design mode"), empty chat, agent prompt | The ⌘D mode. Inside it the user selects elements and areas. Code names (`selectElement`, `selecting`) stay |
 | select | pick, picked | composer and message lists ("Selected", "2 selected") | Code names (`Picked`, `pick/`) stay |
 | Show as sidebar / Show as floating panel | Float panel, Dock | chat header (`chat-panel.tsx`) | Menu: "Chat as Sidebar". Settings: "Chat position" (Floating, Left, Right) |
-| Clone… | Clone by URL, Open from GitHub | start screen, File and project menus (⇧⌘O) | One form: connected GitHub repositories above the address field, or Connect GitHub |
+| Clone… | Clone by URL, Open from GitHub | start screen, File and project menus (⇧⌘O) | One form: the address field, then the connected GitHub repositories under it, or Connect GitHub |
 | Undo / Undo to here | — | message result (`turn-view.tsx`) | "Undo to here" on an older message undoes the later ones too, and asks first: "Undo this and 2 later messages? You can redo." ⌘Z acts on the agent's change only while the chat is showing |
 | Stop / Stopped | Cancel, Cancelled (as a status) | composer, turn view (`turn-view.tsx`), dev server (`server-status.ts`) | A question the user's stop interrupted reads "Stopped". One that timed out reads "Expired" |
 | Restart | Start again | dev server, terminal (`canvas.tsx`, `drawer.tsx`) | Use "Start" if it never ran. **Try again** is for a one-off step that failed (install, sign-in, load) |

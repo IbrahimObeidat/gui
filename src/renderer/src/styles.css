@@ -9,7 +9,7 @@
  *
  * Control heights (Tailwind spacing): 24px h-6 (sm: in-row actions, queue and turn
  * actions), 28px h-7 (md: default buttons, fields, toolbar and composer controls), 32px h-8
- * (lg: the canvas's primary call to action only). Icons: 14px (size-3.5) in every control,
+ * (lg: the start screen's and sign-in's actions only). Icons: 14px (size-3.5) in every control,
  * 12px (size-3) for chevrons, disclosure and check glyphs inside rows, 16px (size-4) for a
  * Message's icon. Spacing follows the 4px grid; stacks use gap, not margins. The one
  * half-step is 6px (gap-1.5, px-2.5): between an icon and its label, and a control's inset

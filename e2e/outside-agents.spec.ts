@@ -834,7 +834,7 @@ test('gui_open_url asks consent, isolates remote preview, supports picking, and 
       root: '/home/remote/app',
     })
     await expect(session.chrome.getByText(app1.origin)).toBeVisible({ timeout: 15_000 })
-    await session.chrome.getByRole('button', { name: 'Don’t Open' }).click()
+    await session.chrome.getByRole('button', { name: 'Don’t open' }).click()
     const declinedResult = await declinedCall
     expect(declinedResult.isError).toBe(true)
     expect(declinedResult.text).toContain('declined')
@@ -847,7 +847,7 @@ test('gui_open_url asks consent, isolates remote preview, supports picking, and 
       root: '/home/remote/app',
     })
     await expect(session.chrome.getByText(app1.origin)).toBeVisible({ timeout: 15_000 })
-    await session.chrome.getByRole('button', { name: 'Open Preview' }).click()
+    await session.chrome.getByRole('button', { name: 'Open', exact: true }).click()
     const opened = await approvedCall
     expect(opened.isError).toBe(false)
     expect(opened.text).toContain('remote preview “Origin One”')
@@ -992,7 +992,7 @@ test('gui_open_url asks consent, isolates remote preview, supports picking, and 
       title: 'Origin Two',
     })
     await expect(session.chrome.getByText(app2.origin)).toBeVisible({ timeout: 15_000 })
-    await session.chrome.getByRole('button', { name: 'Open Preview' }).click()
+    await session.chrome.getByRole('button', { name: 'Open', exact: true }).click()
     const opened2 = await openApp2
     expect(opened2.isError).toBe(false)
     const state2 = await waitFor(async () => {
@@ -1059,7 +1059,7 @@ test('remote preview Design-mode picks auto-open inline notes, edit cleanly, and
       root: '/home/remote/app',
     })
     await expect(session.chrome.getByText(appOrigin)).toBeVisible({ timeout: 15_000 })
-    await session.chrome.getByRole('button', { name: 'Open Preview' }).click()
+    await session.chrome.getByRole('button', { name: 'Open', exact: true }).click()
     const opened = await openCall
     expect(opened.isError).toBe(false)
     const tabId = /Tab:\s*(\S+)/.exec(opened.text)?.[1] ?? ''
@@ -1212,7 +1212,7 @@ test('gui_wait_for_feedback delivers Enter-to-send notes and Shift+Enter batched
       root: '/home/remote/app',
     })
     await expect(session.chrome.getByText(appOrigin)).toBeVisible({ timeout: 15_000 })
-    await session.chrome.getByRole('button', { name: 'Open Preview' }).click()
+    await session.chrome.getByRole('button', { name: 'Open', exact: true }).click()
     const opened = await openCall
     expect(opened.isError).toBe(false)
     const tabId = /Tab:\s*(\S+)/.exec(opened.text)?.[1] ?? ''
@@ -1417,7 +1417,7 @@ test('gui_resolve_picks, async feedbackUrl delivery, and gui_close_tab work end-
       url: remoteUrl,
       title: 'Resolve QA',
     })
-    const approve = session.chrome.getByRole('button', { name: 'Open Preview' })
+    const approve = session.chrome.getByRole('button', { name: 'Open', exact: true })
     await expect(approve).toBeVisible({ timeout: 10_000 })
     await approve.click()
 

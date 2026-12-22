@@ -185,7 +185,7 @@ test('GitHub connects to the Gui account, its repositories clone from Clone…, 
     const preview = await session.previewPage()
     expect(await preview.evaluate(() => 'gui' in window)).toBe(false)
 
-    // The start screen's Clone… lists the connected repositories above the address field.
+    // The start screen's Clone… lists the connected repositories under the address field.
     await session.chrome.evaluate(() => window.gui.newTab())
     await session.chrome.getByRole('button', { name: 'Clone…', exact: true }).click()
     const privateRow = session.chrome
@@ -193,17 +193,19 @@ test('GitHub connects to the Gui account, its repositories clone from Clone…, 
       .filter({ hasText: 'gui-tester/private-project' })
     await expect(privateRow.getByText('Private', { exact: true })).toBeVisible()
     const repositoryRows = session.chrome
-      .getByRole('list')
-      .filter({ has: session.chrome.getByRole('button', { name: 'Clone…', exact: true }) })
+      .getByRole('list', { name: 'Your GitHub repositories' })
       .getByRole('listitem')
-    await expect(repositoryRows).toHaveCount(50)
+    const more = session.chrome.getByText(/more\. Type to narrow the list\.$/)
+    await expect(repositoryRows).toHaveCount(8)
+    await expect(more).toHaveText('112 more. Type to narrow the list.')
     const repositoryFilter = session.chrome.getByLabel('GitHub repository', { exact: true })
     await repositoryFilter.fill('sample-118')
     await expect(repositoryRows).toHaveCount(1)
+    await expect(more).toBeHidden()
     await expect(session.chrome.getByText('gui-tester/sample-118', { exact: true })).toBeVisible()
     await repositoryFilter.fill('')
-    await expect(repositoryRows).toHaveCount(50)
-    console.log('[repositories] 120 matches mount 50 rows; filtering reaches the final match')
+    await expect(repositoryRows).toHaveCount(8)
+    console.log('[repositories] 120 matches list 8 rows; filtering reaches the final match')
     await expect(session.chrome.getByLabel('GitHub repository', { exact: true })).toBeVisible()
     await session.chrome.screenshot({ path: test.info().outputPath('github-clone-form.png') })
     // Existing folders survive a rejected clone.
