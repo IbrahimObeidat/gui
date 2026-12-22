@@ -1426,8 +1426,9 @@ function EmptyState({ state }: { state: WindowState }) {
 
 /**
  * An agent outside Gui asks to open a folder or an address Gui hasn't been allowed yet
- * (main/outside-open.ts): the user says yes or no here. What it would open is said once,
- * whole: the full link when it says more than the address.
+ * (main/outside-open.ts): the user says yes or no here. What it would open is said whole: the
+ * full link when it says more than the address. Opening it allows every page there, so the line
+ * under it names the site.
  */
 function OpenRequestCard({
   request,
@@ -1452,7 +1453,7 @@ function OpenRequestCard({
           <p className={ADDRESS}>{shown}</p>
           <p>
             {url
-              ? 'An agent outside Gui asked. If you open it, Gui won’t ask about this address again.'
+              ? `An agent outside Gui asked. If you open it, Gui won’t ask about ${new URL(request.origin).host} again.`
               : 'An agent outside Gui asked. Gui asks again before it runs anything in it.'}
           </p>
         </>
