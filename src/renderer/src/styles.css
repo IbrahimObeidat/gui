@@ -103,11 +103,14 @@
   --radius-xl: 12px;
 
   /* Motion (durations in :root): every transition eases out and defaults to the press
-     duration. Only opacity and transform animate. Anything the user drags or throws moves on
-     a spring in script (src/shared/motion.ts); --ease-spring is that default spring (damping
-     1, response 0.35 s) as a CSS curve, over --motion-spring, for what CSS runs itself.
-     Exits are quicker than entrances and ease in. A press shows at once and eases back
-     (PRESS in lib/ui.tsx).
+     duration. Only opacity and transform animate, with one exception: a toolbar toggle's
+     name opens and closes by its width, on a spring in script (app/tool-toggle.tsx). A few
+     small elements in one bar, where scaling would stretch the letters and the fill's corners,
+     and the tools beside it have to move with it in step, so there the layout itself moves.
+     Anything the user drags or throws moves on a spring in script (src/shared/motion.ts);
+     --ease-spring is that default spring (damping 1, response 0.35 s) as a CSS curve, over
+     --motion-spring, for what CSS runs itself. Exits are quicker than entrances and ease in.
+     A press shows at once and eases back (PRESS in lib/ui.tsx).
 
      Reduced motion is handled where each thing moves, not by a blanket rule: movement and
      scaling go (motion-reduce:transition-none, motion-safe: scales, springs that land at
@@ -236,6 +239,8 @@
  * Light and dark values. Text tokens (fg, muted, subtle, accent-text, the status colors)
  * keep at least 4.5:1 on canvas, surface and raised, and on their soft tint (or --fill) over
  * any of those; accent-fg on accent too. --edge keeps 3:1.
+ * Text reads in three clear steps: --fg what you read and act on, --muted the line beside it
+ * (secondary text, controls at rest), --subtle metadata, hints and placeholders.
  * src/shared/theme.ts repeats --surface and --accent for native colors: keep them in sync.
  */
 :root {
@@ -276,7 +281,7 @@
   --fill: rgb(0 0 0 / 0.055);
   --hover: rgb(0 0 0 / 0.045);
   --fg: #18181a;
-  --muted: #545458;
+  --muted: #4d4d52;
   --subtle: #626267;
   /* The brand blue from the app icon */
   --accent: #0066ff;
@@ -351,8 +356,8 @@
     --fill: rgb(255 255 255 / 0.08);
     --hover: rgb(255 255 255 / 0.06);
     --fg: #f0f0f2;
-    --muted: #c6c6cc;
-    --subtle: #b4b4bc;
+    --muted: #b8b8bf;
+    --subtle: #a0a0a8;
     --accent: #5c9dff;
     --accent-hover: #78b0ff;
     --accent-fg: #04122b;
@@ -852,6 +857,10 @@ html.transparent body {
   :root {
     --hairline: 0.5px;
   }
+}
+/* A hairline all round: an image's frame where the page in it is the panel's own color. */
+@utility border-hairline {
+  border-width: var(--hairline);
 }
 @utility border-b-hairline {
   border-bottom-width: var(--hairline);

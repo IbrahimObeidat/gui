@@ -115,8 +115,6 @@ interface ComposerProps {
   formRef?: Ref<HTMLFormElement>
   /** Its tallest, in px, with the rest scrolling; otherwise three fifths of the panel */
   maxHeight?: number
-  /** The floating panel is the message box alone: no divider over it */
-  alone?: boolean
   /**
    * While it's alone with a conversation to show: a quiet control in the message box's top
    * corner, in line with Send, that grows the panel to show it.
@@ -134,7 +132,6 @@ export function Composer({
   running,
   formRef,
   maxHeight,
-  alone = false,
   onShowConversation,
   onGrab,
 }: ComposerProps) {
@@ -304,11 +301,11 @@ export function Composer({
         onSubmit={(event) => void submit(event, steers(false))}
         onPointerDown={(event) => event.target === event.currentTarget && onGrab?.(event)}
         style={maxHeight ? { maxHeight } : undefined}
+        // No line above it: the transcript fades out at its bottom edge instead (scroll-fade).
         className={cn(
-          'flex min-h-0 shrink-0 flex-col gap-2 overflow-y-auto border-t-hairline p-2 transition-colors',
+          'flex min-h-0 shrink-0 flex-col gap-2 overflow-y-auto p-2',
           !maxHeight && 'max-h-3/5',
           onGrab && 'cursor-grab active:cursor-grabbing *:cursor-auto',
-          alone ? 'border-transparent' : 'border-line',
         )}
       >
         {/* Setting the agent up is the next step; it stands in for an error saying it isn't */}
@@ -349,11 +346,13 @@ export function Composer({
           />
         )}
         {commands.element}
-        {/* The field's focus look on a frame of several controls, which takes a card's radius.
-          Popovers from the controls in it open off its edge (data-popover-anchor), not over it. */}
+        {/* A soft fill that reads as a field without an outline; with the caret in it, a quiet
+          hairline comes in. It takes a card's radius, as the cards stacked on it and the
+          bubbles above it do. Popovers from the controls in it open off its edge
+          (data-popover-anchor), not over it. */}
         <div
           data-popover-anchor=""
-          className="relative rounded-lg border border-edge bg-raised transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft"
+          className="relative rounded-lg border-hairline border-transparent bg-fill transition-colors focus-within:border-line-strong"
         >
           {onShowConversation && (
             // Centered on the same line as Send below it, level with the first line of text.

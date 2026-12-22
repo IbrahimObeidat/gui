@@ -30,10 +30,11 @@ import { useDelayedLoading } from './use-delayed-loading'
  */
 export const PRESS = 'active:not-aria-disabled:opacity-70 active:transition-none'
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
+type ButtonVariant = 'primary' | 'secondary' | 'soft' | 'ghost' | 'danger'
 type ControlSize = 'sm' | 'md' | 'lg'
 
-const CONTROL = `no-drag inline-flex items-center whitespace-nowrap rounded-md font-medium transition-[color,background-color,border-color,opacity,transform] motion-safe:active:not-aria-disabled:not-disabled:scale-[0.97] ${PRESS}`
+/** Every control's base: a rounded inline row, its colors easing, the press (PRESS) at once. */
+export const CONTROL = `no-drag inline-flex items-center whitespace-nowrap rounded-md font-medium transition-[color,background-color,border-color,opacity,transform] motion-safe:active:not-aria-disabled:not-disabled:scale-[0.97] ${PRESS}`
 
 /** Disabled, a control fades; a primary one goes neutral instead (VARIANT), as a pale accent still reads as live. */
 const FADE = 'disabled:opacity-40 aria-disabled:opacity-40'
@@ -75,6 +76,7 @@ const VARIANT: Record<ButtonVariant, string> = {
   primary:
     'bg-accent text-accent-fg enabled:not-aria-disabled:hover:bg-accent-hover disabled:bg-fill disabled:text-subtle aria-disabled:bg-fill aria-disabled:text-subtle',
   secondary: `border border-line-strong bg-raised text-fg shadow-control enabled:not-aria-disabled:hover:tint ${FADE}`,
+  soft: `bg-fill text-fg enabled:not-aria-disabled:hover:tint ${FADE}`,
   ghost: `text-muted enabled:not-aria-disabled:hover:bg-hover enabled:not-aria-disabled:hover:text-fg ${FADE}`,
   danger: `bg-danger-soft text-danger enabled:not-aria-disabled:hover:tint ${FADE}`,
 }
@@ -82,12 +84,26 @@ const VARIANT: Record<ButtonVariant, string> = {
 /** Ghost, for an icon alone: the quietest text color at rest. */
 const ICON_GHOST = `text-subtle enabled:not-aria-disabled:hover:bg-hover enabled:not-aria-disabled:hover:text-fg ${FADE}`
 
+/**
+ * An icon control's colors: ghost (or `variant`) at rest; `pressed`, the neutral ON fill, or
+ * solid accent for an active creative mode (`activeTone`, Design mode).
+ */
+export function iconLook(
+  pressed: boolean | undefined,
+  activeTone: 'neutral' | 'accent' = 'neutral',
+  variant: 'ghost' | 'primary' | 'secondary' = 'ghost',
+) {
+  if (pressed) return activeTone === 'accent' ? VARIANT.primary : ON
+  return variant === 'ghost' ? ICON_GHOST : VARIANT[variant]
+}
+
 interface ButtonProps extends ComponentProps<'button'> {
   /**
    * primary: the one thing to do next (at most one per view). secondary: the default, for
-   * other actions and retries. ghost: quiet actions next to a primary or in headers.
-   * danger: confirming something destructive, or stopping something running (Record while
-   * it records).
+   * other actions and retries. soft: a neutral fill with no outline, for an action among
+   * quiet ones in the transcript (a change's Undo and Redo). ghost: quiet actions next to a
+   * primary or in headers. danger: confirming something destructive, or stopping something
+   * running (Record while it records).
    */
   variant?: ButtonVariant
   size?: ControlSize
@@ -247,13 +263,7 @@ export function IconButton({
         CONTROL,
         'shrink-0 justify-center',
         size === 'xs' ? 'size-5 rounded-sm' : size === 'sm' ? 'size-6' : 'size-7',
-        pressed
-          ? activeTone === 'accent'
-            ? VARIANT.primary
-            : ON
-          : variant === 'ghost'
-            ? ICON_GHOST
-            : VARIANT[variant],
+        iconLook(pressed, activeTone, variant),
         className,
       )}
       {...props}

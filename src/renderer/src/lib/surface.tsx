@@ -546,7 +546,7 @@ export function ListRow({
     <button
       type="button"
       className={cn(
-        'flex w-full min-w-0 items-center gap-3 text-left transition-[background-color,opacity] disabled:pointer-events-none',
+        'group flex w-full min-w-0 items-center gap-3 text-left transition-[background-color,opacity] disabled:pointer-events-none',
         // With actions, the row around it takes the hover, so the button doesn't add its own.
         selected ? 'bg-accent-soft' : cn(!actions && 'hover:bg-hover', PRESS),
         flush ? `${ROW_INSET} focus-visible:-outline-offset-2` : 'rounded-md px-2 py-1.5',
@@ -567,8 +567,10 @@ export function ListRow({
           )}
         </span>
         {detail && (
+          // A step up on the hover fill: over a popover's --overlay, dark --subtle would fall
+          // under 4.5:1 there.
           <span
-            className="min-w-0 truncate text-caption text-subtle"
+            className="min-w-0 truncate text-caption text-subtle transition-colors group-hover:text-muted group-focus-within:text-muted"
             title={typeof detail === 'string' ? detail : undefined}
           >
             {detail}

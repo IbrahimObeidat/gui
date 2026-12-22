@@ -21,7 +21,10 @@ export const FILL = {
   dark: { r: 255, g: 255, b: 255, a: 0.08 },
 } as const
 
-/** Floating tooltip pill colors, matching --fg/--surface in light and --overlay/--fg in dark. */
+/**
+ * Floating tooltip pill colors, matching --fg/--surface in light and --overlay/--fg in dark.
+ * Dark `muted` is a step brighter than --subtle, for the shortcut on the pill.
+ */
 export const TOOLTIP = {
   light: {
     bg: '#18181a',
@@ -39,7 +42,11 @@ export const TOOLTIP = {
   },
 } as const
 
-/** Floating popup menu colors on Linux, matching --overlay/--fg/--line/--hover in styles.css. */
+/**
+ * Floating popup menu colors on Linux, matching --overlay/--fg/--line/--hover in styles.css.
+ * Dark `subtle` (shortcuts, sublabels) is a step brighter than --subtle: it stays on the
+ * hovered row, where --subtle would fall under 4.5:1.
+ */
 export const POPUP_MENU = {
   light: {
     bg: '#ffffff',

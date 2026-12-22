@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { offersAuto } from '../../../shared/auto-answer'
 import { imageRef, messageRefParts, pickRef } from '../../../shared/image-refs'
 import { replyText } from '../../../shared/reply-text'
@@ -548,7 +548,7 @@ function DirectEdit({
                 {showRedo && (
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="soft"
                     icon={Redo2}
                     loading={busy === 'redo'}
                     onClick={() => run('redo', () => gui.redo())}
@@ -560,7 +560,7 @@ function DirectEdit({
             ) : (
               <Button
                 size="sm"
-                variant="ghost"
+                variant="soft"
                 icon={Undo2}
                 className="shrink-0"
                 loading={busy === 'undo'}
@@ -578,7 +578,7 @@ function DirectEdit({
           </div>
           {asking && (
             <div className="flex flex-wrap items-center gap-2">
-              <p role="status" className="min-w-0 flex-1 text-small text-pretty text-muted">
+              <p role="status" className="min-w-0 flex-1 text-pretty text-muted">
                 Undo this and {plural(later, 'later message')}? You can redo.
               </p>
               <span className="flex shrink-0 items-center gap-2">
@@ -691,13 +691,13 @@ function Plan({ id, entries }: { id: string; entries: { content: string; status:
   const list = (
     <ul aria-label="Plan" className="flex flex-col gap-1">
       {withKeys(entries).map(({ key, entry }) => (
-        <li key={key} className="flex items-start gap-2 text-small">
+        <li key={key} className="flex items-start gap-2">
           {entry.status === 'completed' ? (
-            <Check className="mt-0.5 size-3 shrink-0 text-success" aria-hidden="true" />
+            <Check className="mt-0.75 size-3 shrink-0 text-success" aria-hidden="true" />
           ) : entry.status === 'in_progress' ? (
-            <CircleDot className="mt-0.5 size-3 shrink-0 text-accent-text" aria-hidden="true" />
+            <CircleDot className="mt-0.75 size-3 shrink-0 text-accent-text" aria-hidden="true" />
           ) : (
-            <Circle className="mt-0.5 size-3 shrink-0 text-subtle" aria-hidden="true" />
+            <Circle className="mt-0.75 size-3 shrink-0 text-subtle" aria-hidden="true" />
           )}
           <span className={cn(entry.status === 'completed' && 'text-muted line-through')}>
             {entry.content}
@@ -772,9 +772,9 @@ function Note({
     <div className="flex flex-col gap-1">
       <p
         role={fresh ? 'alert' : undefined}
-        className={cn('flex gap-1.5 text-small', tone === 'error' ? 'text-danger' : 'text-muted')}
+        className={cn('flex gap-1.5 text-body', tone === 'error' ? 'text-danger' : 'text-muted')}
       >
-        <Icon className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+        <Icon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
         <span className="min-w-0 select-text break-words">{children}</span>
       </p>
       {action && <div className={cn('flex', NOTE_INSET)}>{action}</div>}
@@ -799,7 +799,7 @@ function Thought({ id, text }: { id: string; text: string }) {
         Thinking
       </Disclosure>
       {open && (
-        <p className={cn(reveal, 'whitespace-pre-wrap break-words pl-4 text-small text-muted')}>
+        <p className={cn(reveal, 'whitespace-pre-wrap break-words pl-4 text-body text-muted')}>
           {text}
         </p>
       )}
@@ -1216,7 +1216,7 @@ function Permission({
           {asker && <GroupLabel className="truncate">{asker}</GroupLabel>}
           <p className="break-words font-semibold">{asked ? withCode(question) : question}</p>
           {asked && item.message && (
-            <p className="break-words text-small text-muted">{withCode(item.message)}</p>
+            <p className="break-words text-muted">{withCode(item.message)}</p>
           )}
         </div>
         {item.sensitive && (
@@ -1287,7 +1287,7 @@ function Permission({
 /**
  * Under a card, once a turn has asked a few times in Ask: Auto would stop the asking. Gui's
  * own words and button, beside nothing of the agent's, and only the user's click turns Auto
- * on (as the Auto pill does); the card it's on is then answered as Auto would.
+ * on (as the Auto button does); the card it's on is then answered as Auto would.
  */
 function AutoHint() {
   return (
@@ -1335,9 +1335,7 @@ function QuestionChoices({
             <span className="flex flex-col gap-0.5 break-words whitespace-normal">
               <span>{withCode(option.name)}</span>
               {option.description && (
-                <span className="font-normal text-caption text-muted">
-                  {withCode(option.description)}
-                </span>
+                <span className="font-normal text-muted">{withCode(option.description)}</span>
               )}
             </span>
           </Button>
@@ -1538,7 +1536,7 @@ function SubagentTask({ id, text }: { id: string; text: string }) {
         <p
           className={cn(
             reveal,
-            'select-text whitespace-pre-wrap break-words pl-4 text-small text-muted',
+            'select-text whitespace-pre-wrap break-words pl-4 text-body text-muted',
           )}
         >
           {text}
@@ -1581,15 +1579,61 @@ function Working({ since }: { since: number }) {
   )
 }
 
+const DARK = window.matchMedia('(prefers-color-scheme: dark)')
+const onAppearance = (changed: () => void) => {
+  DARK.addEventListener('change', changed)
+  return () => DARK.removeEventListener('change', changed)
+}
+
 /**
- * The picked element before the turn and after hot reload, in frames of the same size.
- * Both images frame the same area, so they line up as they are; when the element changed
- * size, the before image sits where it was inside the after image's larger area (`frame`).
- * Either opens both over the window, larger, to flip between (the chrome's ComparisonSheet).
+ * A color's relative luminance (WCAG), from `#rgb`, `#rrggbb` or `rgb(r g b)` (the built
+ * stylesheet shortens `#ffffff` to `#fff`); null for anything else.
+ */
+function luminance(color: string): number | null {
+  const value = color.trim()
+  const short = /^#([\da-f])([\da-f])([\da-f])$/i.exec(value)
+  const long = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value)
+  const parts = short
+    ? short.slice(1).map((part) => Number.parseInt(part + part, 16))
+    : long
+      ? long.slice(1).map((part) => Number.parseInt(part, 16))
+      : /^rgba?\(/.test(value)
+        ? (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
+        : []
+  if (parts.length < 3) return null
+  const [r = 0, g = 0, b = 0] = parts.map((part) => {
+    const channel = part / 255
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/**
+ * Whether the page's color is so near the panel's that an image of it would lose its edges
+ * (a white page in the light panel): under 1.25:1, its frame keeps a hairline.
+ */
+function useBlendsIn(fill: string | null | undefined): boolean {
+  // The panel's color changes with the appearance: look again when it does.
+  useSyncExternalStore(onAppearance, () => DARK.matches)
+  if (!fill) return false
+  const page = luminance(fill)
+  const panel = luminance(getComputedStyle(document.documentElement).getPropertyValue('--raised'))
+  if (page === null || panel === null) return false
+  return (Math.max(page, panel) + 0.05) / (Math.min(page, panel) + 0.05) < 1.25
+}
+
+/**
+ * The picked element before the turn and after hot reload, in frames of the same size, each
+ * named under it. Both images frame the same area, so they line up as they are; when the
+ * element changed size, the before image sits where it was inside the after image's larger
+ * area (`frame`). The frames are the page's own color with no border, so they read as windows
+ * onto it; only a page the panel's own color keeps a hairline. Either opens both over the
+ * window, larger, to flip between (the chrome's ComparisonSheet).
  */
 function Comparison({ turn }: { turn: Turn }) {
   /** The after image's width over its height, when there's no frame to say it. */
   const [loadedRatio, setLoadedRatio] = useTurnPresentation<number | null>('comparison:ratio', null)
+  const blendsIn = useBlendsIn(turn.preview?.fill)
   const preview = turn.preview
   // Without an after image there's nothing to compare yet (or the change wasn't on screen).
   if (!preview?.after) return null
@@ -1609,7 +1653,6 @@ function Comparison({ turn }: { turn: Turn }) {
         (shot) =>
           shot.src && (
             <figure key={shot.side} className="flex min-w-0 flex-col gap-1">
-              <GroupLabel as="figcaption">{shot.label}</GroupLabel>
               <button
                 type="button"
                 aria-haspopup="dialog"
@@ -1621,9 +1664,10 @@ function Comparison({ turn }: { turn: Turn }) {
                   backgroundColor: preview.fill ?? undefined,
                   aspectRatio: ratio ?? undefined,
                 }}
-                // A window onto the page, so no hover fill over it: the border strengthens.
+                // A window onto the page, so no hover fill over it: a hairline edge shows.
                 className={cn(
-                  'flex max-h-64 min-h-12 w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-md border border-line bg-canvas transition-[border-color,opacity] hover:border-line-strong',
+                  'flex max-h-64 min-h-16 w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-md border-hairline bg-canvas transition-[border-color,opacity] hover:border-line-strong',
+                  blendsIn ? 'border-line' : 'border-transparent',
                   PRESS,
                   !ratio && 'h-24',
                 )}
@@ -1637,6 +1681,7 @@ function Comparison({ turn }: { turn: Turn }) {
                   onRatio={shot.side === 'after' ? setLoadedRatio : undefined}
                 />
               </button>
+              <figcaption className="text-caption text-subtle">{shot.label}</figcaption>
             </figure>
           ),
       )}
@@ -1694,19 +1739,19 @@ function Result({ turn, showRedo }: { turn: Turn; showRedo: boolean }) {
   if (changes.length === 0 && !unrecorded) return null
 
   return (
-    <Card tone="inset" as="section" aria-label="Result" className="flex flex-col gap-3">
+    <section aria-label="Result" className="flex flex-col gap-2">
       <Comparison turn={turn} />
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {changes.length > 0 ? (
-          <Disclosure open={open} onOpenChange={setOpen} className="tabular-nums">
+          <Disclosure open={open} onOpenChange={setOpen} className="text-subtle tabular-nums">
             {plural(changes.length, 'file')} changed
             <span className="font-mono text-success tabular-nums"> +{additions}</span>
             <span className="font-mono text-danger tabular-nums"> −{deletions}</span>
           </Disclosure>
         ) : (
-          unrecorded && <span className="text-small text-muted">Changes not recorded</span>
+          unrecorded && <span className="text-small text-subtle">Changes not recorded</span>
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-2">
+        <span className="ml-auto flex shrink-0 items-center gap-1">
           {!turn.reverted && (
             <Toggle
               size="sm"
@@ -1724,6 +1769,7 @@ function Result({ turn, showRedo }: { turn: Turn; showRedo: boolean }) {
               {showRedo && (
                 <Button
                   size="sm"
+                  variant="soft"
                   icon={Redo2}
                   loading={busy === 'redo'}
                   onClick={() => run('redo', () => gui.redo())}
@@ -1736,6 +1782,7 @@ function Result({ turn, showRedo }: { turn: Turn; showRedo: boolean }) {
             // Stays while asking, so the row doesn't shift and focus isn't lost; it toggles the question.
             <Button
               size="sm"
+              variant="soft"
               icon={Undo2}
               loading={busy === 'undo'}
               aria-expanded={later > 0 ? asking : undefined}
@@ -1753,7 +1800,7 @@ function Result({ turn, showRedo }: { turn: Turn; showRedo: boolean }) {
       </div>
       {asking && !turn.reverted && (
         <div className="flex flex-wrap items-center gap-2">
-          <p role="status" className="min-w-0 flex-1 text-small text-pretty text-muted">
+          <p role="status" className="min-w-0 flex-1 text-pretty text-muted">
             {later > 0 ? `Undo this and ${plural(later, 'later message')}?` : 'Undo this message?'}{' '}
             You can redo.
           </p>
@@ -1769,6 +1816,6 @@ function Result({ turn, showRedo }: { turn: Turn; showRedo: boolean }) {
       )}
       <ChangedFiles changes={changes} open={open} />
       {error && <InlineError>{error}</InlineError>}
-    </Card>
+    </section>
   )
 }
