@@ -204,6 +204,12 @@ test('the start tab offers project actions; a project fills the toolbar, without
   await expect(serverStatus(session)).toHaveAccessibleName('Dev server: Starting…')
   await expect(address(session)).toHaveValue('')
   await expect(address(session)).toHaveAttribute('placeholder', 'Starting…')
+  // Alone in the window, a message sits near its middle however short its words are.
+  const canvas = session.chrome.getByRole('main')
+  const area = await canvas.boundingBox()
+  const words = await canvas.getByText('Starting your app…', { exact: true }).boundingBox()
+  if (!area || !words) throw new Error('no message while the app starts')
+  expect(Math.abs(words.x + words.width / 2 - (area.x + area.width / 2))).toBeLessThan(48)
   await session.shot('starting')
 
   const state = await session.waitForPreview()

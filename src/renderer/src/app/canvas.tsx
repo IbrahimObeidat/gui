@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { DEVICE_NAMES, type DeviceKind, type DeviceState } from '../../../shared/device'
 import type { StartForm } from '../../../shared/ipc'
 import { IS_MAC, THIS_COMPUTER, YOUR_COMPUTER } from '../../../shared/platform'
@@ -20,7 +20,7 @@ import { ConnectAgent, checkingAgents } from '../agents/connect-agent'
 import { Board } from '../board/board'
 import { gui } from '../lib/api'
 import { cn } from '../lib/cn'
-import { TechnicalDetails } from '../lib/disclosure'
+import { Disclosure, TechnicalDetails, useReveal } from '../lib/disclosure'
 import { Field, InlineError, Input } from '../lib/field'
 import { GitHubMark } from '../lib/github-mark'
 import { GuiMark } from '../lib/gui-mark'
@@ -45,7 +45,7 @@ import {
 } from '../lib/icons'
 import { KindIcon } from '../lib/kind-icon'
 import { PathText } from '../lib/path-text'
-import { Banner, Card, GroupLabel, List, ListItem, ListRow, Message } from '../lib/surface'
+import { Banner, Card, GroupLabel, List, ListRow, Message } from '../lib/surface'
 import { timeAgo } from '../lib/time'
 import { Button, Code, IconButton, SegmentedControl, TIGHT_HIT_AREA } from '../lib/ui'
 import { needsSignIn, useAccount } from '../lib/use-account'
@@ -114,16 +114,15 @@ export function Canvas({ state }: { state: WindowState }) {
         )}
         {state.board.open ? (
           preview.error && (
-            <div className="absolute inset-0 flex items-center justify-center p-8">
-              <Message
+            <MessageColumn>
+              <SetupCard
                 icon={TriangleAlert}
                 tone="danger"
                 heading="This frame didn’t load"
-                className="max-w-sm"
-              >
-                <span className="select-text">{preview.error.message}</span>
-              </Message>
-            </div>
+                detail={<span className="select-text">{preview.error.message}</span>}
+                note={preview.error.detail}
+              />
+            </MessageColumn>
           )
         ) : (
           <Board key={state.board.id} board={state.board} working={turnRunning(state)} />
@@ -144,18 +143,12 @@ export function Canvas({ state }: { state: WindowState }) {
         />
       )}
       {preview.still && !preview.visible && <Still src={preview.still} frame={preview.frame} />}
-      {/* The column sits in the middle while it fits (its text still starts at the left);
-          scrolls from the top in a short window. */}
-      <div
-        className={cn(
-          'absolute inset-0 flex flex-col overflow-y-auto scroll-centered p-8',
-          !state.project && 'pt-20',
-        )}
-      >
-        <div className="m-auto flex w-full justify-center">
+      <OverStill value={!!preview.still && !preview.visible}>
+        {/* Without a project the column has the window to itself, clear of its title bar. */}
+        <MessageColumn roomy={!state.project}>
           <CanvasMessage state={state} />
-        </div>
-      </div>
+        </MessageColumn>
+      </OverStill>
       {/* Over the message's scroller, which fills the canvas, as the rulers are. */}
       {appUp(state) && preview.device.status === 'running' && preview.deviceSession && (
         <DeviceScreen
@@ -215,7 +208,9 @@ function ViewportEdge({
 
 /**
  * The page of an app whose server stopped, where it was, dimmed: it no longer updates, and
- * the card over it says so (main's `stillPreview`).
+ * the card over it says so (main's `stillPreview`). As wide as the page was and from its top
+ * left, at the scale it was taken: a canvas taller than it was then (the drawer closed since)
+ * leaves the rest empty, and a shorter one cuts off its bottom, rather than blowing it up.
  */
 function Still({ src, frame }: { src: string; frame: ViewportFrame | null }) {
   const rect = frame?.rect
@@ -228,10 +223,32 @@ function Still({ src, frame }: { src: string; frame: ViewportFrame | null }) {
       data-preview-still=""
       className={cn(
         'pointer-events-none absolute animate-fade-in select-none object-cover object-top-left opacity-30 grayscale motion-reduce:animate-row-fade',
-        !rect && 'inset-0 size-full',
+        !rect && 'top-0 left-0 max-h-full w-full',
       )}
-      style={rect && { left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
+      style={rect && { left: rect.x, top: rect.y, width: rect.width, maxHeight: rect.height }}
     />
+  )
+}
+
+/** The canvas shows the stopped app's picture (Still): a message over it keeps its card. */
+const OverStill = createContext(false)
+
+/**
+ * Where a message on the canvas stands: the middle of it while it fits, its text still starting
+ * at the left, and scrolling from the top in a short window, fading at the edge where there's
+ * more. `roomy`: the start screen's, sign-in's and an outside agent's question, alone in the
+ * window, kept clear of its title bar above and as far from the bottom.
+ */
+function MessageColumn({ roomy = false, children }: { roomy?: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        'absolute inset-0 flex flex-col overflow-y-auto scroll-centered scroll-fade',
+        roomy ? 'px-8 py-20' : 'p-8',
+      )}
+    >
+      <div className="m-auto flex w-full justify-center">{children}</div>
+    </div>
   )
 }
 
@@ -271,17 +288,7 @@ function CanvasMessage({ state }: { state: WindowState }) {
       )
     }
     if (!preview.visible) {
-      return (
-        <SetupCard
-          icon="loading"
-          heading="Loading remote preview…"
-          detail={
-            <span className="font-mono select-text break-all">
-              {preview.url ?? state.remote.url}
-            </span>
-          }
-        />
-      )
+      return <SetupCard icon="loading" heading="Loading remote preview…" />
     }
     return null
   }
@@ -300,8 +307,8 @@ function CanvasMessage({ state }: { state: WindowState }) {
       <SetupCard
         icon="loading"
         heading="Installing dependencies…"
-        detail="The first install can take a few minutes."
-        actions={<LogsToggle open={logsOpen} />}
+        detail="This can take a few minutes."
+        actions={<LogsToggle open={logsOpen} bleed="start" />}
         env={env}
       />
     )
@@ -402,7 +409,7 @@ function CanvasMessage({ state }: { state: WindowState }) {
       <SetupCard
         icon="loading"
         heading="Your app is taking a while to start"
-        detail="Still waiting for a preview URL. If your app is already running, enter its address."
+        detail="Gui is waiting for your app’s address. If it’s already running, enter it."
         note={devServer.lastLine}
         actions={
           <>
@@ -424,7 +431,7 @@ function CanvasMessage({ state }: { state: WindowState }) {
       <SetupCard
         icon="loading"
         heading={devServer.status === 'starting' ? 'Starting your app…' : 'Loading your app…'}
-        note={devServer.lastLine || devServer.command || ''}
+        actions={<LogsToggle open={logsOpen} bleed="start" />}
         env={env}
       />
     )
@@ -480,7 +487,6 @@ function CanvasMessage({ state }: { state: WindowState }) {
       <SetupCard
         icon={Play}
         heading="Your app isn’t running"
-        note={project.devCommand ?? ''}
         actions={
           <Button variant="primary" onClick={() => gui.startDevServer()}>
             Start dev server
@@ -574,8 +580,7 @@ function ConsentCard({
             ? 'This runs the project’s install and dev scripts.'
             : 'This runs the project’s dev script.'
       }
-      note={consent.details}
-      noteLabel="What runs"
+      whatRuns={consent.details}
       actions={
         <Button variant="primary" onClick={agree}>
           {install ? 'Install and start' : 'Start dev server'}
@@ -656,8 +661,11 @@ function NodeCard({ node }: { node: NonNullable<ProjectSetup['node']> }) {
  */
 function Cause({ line, fallback }: { line: string; fallback?: string }) {
   if (!line) return fallback ?? null
-  return <span className="block select-text break-words font-mono text-caption">{line}</span>
+  return <span className="block select-text break-words font-mono text-small">{line}</span>
 }
+
+/** An address or a folder said in a message: whole, in mono, selectable to copy. */
+const ADDRESS = 'select-text font-mono text-small text-fg wrap-anywhere'
 
 interface SetupCardProps {
   icon: IconComponent | 'loading'
@@ -665,24 +673,28 @@ interface SetupCardProps {
   heading: string
   /** Plain explanation */
   detail?: ReactNode
-  /** The specifics (command, last output line), behind a Details toggle for people who want them */
+  /**
+   * The specifics (the last output line, an error's own words), behind a Details toggle for
+   * people who want them: only what isn't on screen already
+   */
   note?: string
-  /** The toggle's label, "Details" unless said */
-  noteLabel?: string
+  /** What agreeing runs (main/tab.ts `confirmScripts`), behind its own toggle */
+  whatRuns?: string
   actions?: ReactNode
   /** What there is to choose from, as a List under the message */
   children?: ReactNode
-  /** The env file to offer, as a row of its own */
+  /** The env file to offer, as a line of its own */
   env?: EnvSetup | null
-  /** The project whose start command to show, with a way to change it, as a row of its own */
+  /** The project whose start command to show, with a way to change it, as a line of its own */
   start?: ProjectInfo
   /** Announces the message as the card appears (`Message`'s role) */
   role?: 'status' | 'alert'
 }
 
 /**
- * A canvas state: the shared Message in a card, then what there is to choose or set up as
- * List rows (apps, the env file), then the technical details.
+ * A canvas state: the shared Message, then what there is to choose or set up (apps, the env
+ * file, the start command), then the technical details. It stands on its own on the empty
+ * canvas, and keeps a card only over the stopped app's picture (OverStill).
  */
 function SetupCard({
   icon,
@@ -690,27 +702,94 @@ function SetupCard({
   heading,
   detail,
   note,
-  noteLabel,
+  whatRuns,
   actions,
   children,
   env,
   start,
   role,
 }: SetupCardProps) {
-  return (
-    <Card padding="canvas" className="flex w-full max-w-sm flex-col gap-4">
+  const content = (
+    <>
       <Message icon={icon} tone={tone} heading={heading} actions={actions} role={role}>
         {detail}
       </Message>
       {children}
-      <SetupRows env={env ?? null} start={start ?? null} />
-      {note && <TechnicalDetails text={note} label={noteLabel} />}
-    </Card>
+      <SetupLines env={env ?? null} start={start ?? null} />
+      {whatRuns && <WhatRuns text={whatRuns} />}
+      {note && <TechnicalDetails text={note} />}
+    </>
+  )
+  const column = 'flex w-full max-w-sm flex-col gap-4'
+  if (useContext(OverStill)) {
+    return (
+      <Card padding="canvas" className={column}>
+        {content}
+      </Card>
+    )
+  }
+  // What opens and changes under a message mustn't move it: with any, the whole column.
+  const lines = children || env || start || whatRuns || note
+  // On its own, it has only its words to look like the middle with: as wide as they are, or
+  // while something's on its way, narrow and fixed, since they change in place.
+  const alone = icon === 'loading' ? 'w-48' : 'w-fit'
+  return <div className={cn(column, !lines && alone)}>{content}</div>
+}
+
+/**
+ * What agreeing to start a project runs, as main wrote it (`confirmScripts`), one click away:
+ * its sentences as text and the scripts they introduce in mono. A sentence is main's, starting
+ * with a capital and ending in a stop; any other line is a project's script ("next dev",
+ * "postinstall: patch-package"). Drawn differently only: every word is there, as main said it.
+ */
+function WhatRuns({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const reveal = useReveal(open)
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <Disclosure open={open} onOpenChange={setOpen}>
+        What runs
+      </Disclosure>
+      {open && (
+        <div
+          className={cn(
+            reveal,
+            'flex w-full select-text flex-col gap-2 pl-4 text-small text-pretty wrap-anywhere',
+          )}
+        >
+          {text.split(/\n{2,}/).map((paragraph, index) => (
+            // Paragraphs in main's order, which never changes while it's shown.
+            // biome-ignore lint/suspicious/noArrayIndexKey: see above
+            <div key={index} className="flex flex-col gap-0.5">
+              {paragraph.split('\n').map((line, at) =>
+                SENTENCE.test(line) ? (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: as the paragraphs
+                  <p key={at} className="text-muted">
+                    {line}
+                  </p>
+                ) : (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: as the paragraphs
+                  <code key={at} className="whitespace-pre-wrap font-mono text-fg">
+                    {line}
+                  </code>
+                ),
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
-/** The env file and the start command, as List rows; changing the command takes their place. */
-function SetupRows({ env, start }: { env: EnvSetup | null; start: ProjectInfo | null }) {
+/** One of main's sentences in What runs: a capital, a space, and a stop or a colon at the end. */
+const SENTENCE = /^[A-Z].* .*[.:?]$/
+
+/**
+ * The env file and the start command, as quiet lines lined up with the message: what it is,
+ * and a ghost at the end to act on it. Changing the command takes their place.
+ */
+function SetupLines({ env, start }: { env: EnvSetup | null; start: ProjectInfo | null }) {
   const [editing, setEditing] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const finish = () => {
@@ -720,28 +799,52 @@ function SetupRows({ env, start }: { env: EnvSetup | null; start: ProjectInfo | 
   if (editing && start) return <StartCommandForm project={start} onDone={finish} />
   if (!env && !start) return null
   return (
-    <List>
-      {env && <EnvItem env={env} />}
+    <div className="flex flex-col">
+      {env && (
+        <SetupLine action={<EnvButton env={env} variant="ghost" bleed="end" />}>
+          <span className="min-w-0 text-pretty text-muted">
+            <EnvText env={env} />
+          </span>
+        </SetupLine>
+      )}
       {start && (
-        <ListItem
-          heading={start.custom ? 'Dev server command (set in Gui)' : 'Dev server command'}
-          detail={
-            start.devCommand ? (
-              <span className="block truncate font-mono text-caption" title={start.devCommand}>
-                {start.devCommand}
-              </span>
-            ) : (
-              'None found'
-            )
-          }
-          trailing={
-            <Button ref={trigger} onClick={() => setEditing(true)}>
+        <SetupLine
+          action={
+            <Button
+              ref={trigger}
+              variant="ghost"
+              size="sm"
+              bleed="end"
+              onClick={() => setEditing(true)}
+            >
               {start.devCommand ? 'Change' : 'Set'}
             </Button>
           }
-        />
+        >
+          <span className="shrink-0 text-muted">Dev server command</span>
+          {start.devCommand ? (
+            <span
+              className="min-w-0 truncate font-mono text-small text-fg"
+              title={start.custom ? `${start.devCommand} (set in Gui)` : start.devCommand}
+            >
+              {start.devCommand}
+            </span>
+          ) : (
+            <span className="min-w-0 truncate text-subtle">None found</span>
+          )}
+        </SetupLine>
       )}
-    </List>
+    </div>
+  )
+}
+
+/** One of SetupLines: 28px, its words at the start, its ghost button's label on the edge. */
+function SetupLine({ action, children }: { action: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex min-h-7 items-center gap-3">
+      <div className="flex min-w-0 flex-1 items-baseline gap-3">{children}</div>
+      {action}
+    </div>
   )
 }
 
@@ -842,11 +945,12 @@ function StartCommandForm({ project, onDone }: { project: ProjectInfo; onDone: (
   )
 }
 
-/** The drawer on the dev server's logs. */
-function LogsToggle({ open }: { open: boolean }) {
+/** The drawer on the dev server's logs. Alone in its row it bleeds, to line up with the text. */
+function LogsToggle({ open, bleed }: { open: boolean; bleed?: 'start' }) {
   return (
     <Button
       variant="ghost"
+      bleed={bleed}
       aria-expanded={open}
       onClick={() => (open ? gui.setDrawerOpen(false) : gui.showLogs())}
     >
@@ -855,21 +959,38 @@ function LogsToggle({ open }: { open: boolean }) {
   )
 }
 
+/**
+ * A project with several apps (a monorepo): one block of rows, each the app's name and where it
+ * is, its text lined up with the message's (the block reaches past it by the rows' inset).
+ */
 function AppChooser({ apps }: { apps: WorkspaceApp[] }) {
   return (
     <SetupCard
       icon={AppWindow}
       heading="Which app should Gui preview?"
-      detail={`This project has ${apps.length} apps. You can switch later from the project menu.`}
+      detail="You can switch later from the project menu."
     >
-      <List>
+      <List className="-mx-3">
         {apps.map((app) => (
           <li key={app.dir}>
             <ListRow
               flush
               onClick={() => gui.chooseApp(app.dir)}
-              heading={app.name}
-              detail={app.dir === '.' ? 'project root' : <PathText path={app.dir} />}
+              heading={
+                <>
+                  <span className="max-w-2/3 shrink-0 truncate" title={app.name}>
+                    {app.name}
+                  </span>
+                  {/* A step up under the pointer: subtle falls under 4.5:1 on the fill. */}
+                  <span className="flex min-w-0 flex-1 justify-end text-caption text-subtle group-hover:text-muted group-focus-visible:text-muted">
+                    {app.dir === '.' ? (
+                      'project root'
+                    ) : (
+                      <PathText path={app.dir} className="justify-end" />
+                    )}
+                  </span>
+                </>
+              }
               trailing={CHEVRON}
             />
           </li>
@@ -899,26 +1020,36 @@ function EnvText({ env }: { env: EnvSetup }) {
   )
 }
 
-function EnvButton({ env, size }: { env: EnvSetup; size?: 'sm' | 'md' }) {
+/** Create or open the env file: soft in the bar over the preview, a ghost on the edge of a line. */
+function EnvButton({
+  env,
+  variant,
+  bleed,
+}: {
+  env: EnvSetup
+  variant?: 'secondary' | 'ghost'
+  bleed?: 'end'
+}) {
   return env.created ? (
-    <Button size={size} title={env.target} onClick={() => gui.openEnvFile()}>
+    <Button
+      size="sm"
+      variant={variant}
+      bleed={bleed}
+      title={env.target}
+      onClick={() => gui.openEnvFile()}
+    >
       Open
     </Button>
   ) : (
-    <Button size={size} title={env.target} onClick={() => gui.createEnvFile()}>
+    <Button
+      size="sm"
+      variant={variant}
+      bleed={bleed}
+      title={env.target}
+      onClick={() => gui.createEnvFile()}
+    >
       Create
     </Button>
-  )
-}
-
-/** The env file offer in a setup card. */
-function EnvItem({ env }: { env: EnvSetup }) {
-  return (
-    <ListItem
-      heading="Environment variables"
-      detail={<EnvText env={env} />}
-      trailing={<EnvButton env={env} />}
-    />
   )
 }
 
@@ -991,7 +1122,7 @@ export function EnvBanner({ state }: { state: WindowState }) {
       icon={KeyRound}
       actions={
         <>
-          <EnvButton env={env} size="sm" />
+          <EnvButton env={env} />
           <IconButton
             className={TIGHT_HIT_AREA}
             label="Dismiss"
@@ -1011,7 +1142,6 @@ export function EnvBanner({ state }: { state: WindowState }) {
     </Banner>
   )
 }
-
 /** The start screen's one field, whichever it's asking for. */
 const FORM_FIELD = 'start-project-value'
 

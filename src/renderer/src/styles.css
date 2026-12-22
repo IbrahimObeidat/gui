@@ -29,6 +29,8 @@
  *   row      px-3 py-2.5 in a List (ListItem, flush ListRow, with or without a leading
  *            icon); 28px rows in menus and dense lists (MenuRow)
  *   empty    Message with `fill`: p-6 around it, in the middle of what's left of the panel
+ *   message  on the canvas, in its middle: 384px with lines or details under it, 192px while
+ *            something's on its way, else as wide as its words
  *   scroller the same space on both sides: scroll-stable-<n> gives the right side's n
  *            with the scrollbar's gutter in it; scroll-centered holds a gutter on both
  *            sides, for a column in the middle of a window
