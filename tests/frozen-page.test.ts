@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test'
+import { execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
 import type { Input, WebContents } from 'electron'
 import {
   type Disturbance,
@@ -656,3 +659,9 @@ test('a crash report says how a page that stopped answering looked, in fixed wor
     'stood still (answered 4 s after the keyboard: idle, page cpu 0%, main+gpu cpu 3%, 1 held up)',
   )
 })
+
+test('on Windows, a release waits longer, and reports a page that stood still once', async () => {
+  const script = join(import.meta.dirname, 'fast', 'page-reports.ts')
+  const { stdout } = await promisify(execFile)(process.execPath, [script])
+  expect(stdout).toContain('Reports of pages that stood still passed.')
+}, 10_000)
