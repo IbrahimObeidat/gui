@@ -5,7 +5,8 @@ import {
   type Disturbance,
   isPaste,
   look,
-  type ProcessCpu,
+  type ProcessUse,
+  type Reading,
   stoppedResponding,
   type Unanswered,
   watchForFreeze,
@@ -34,11 +35,19 @@ const press = (key: string, code: string, held: Partial<Input> = {}) =>
 const CTRL = press('Control', 'ControlLeft', { control: true })
 const CTRL_V = press('v', 'KeyV', { control: true })
 
+/** 3 of 80 MB */
+const MEMORY = { workingSetSize: 3 * 1024, peakWorkingSetSize: 80 * 1024 }
+const reading = (processes: ProcessUse[], total = 0, idle = 0, free = 0): Reading => ({
+  processes,
+  cores: { total, idle },
+  free,
+})
+
 /**
- * A page that answers after `delay`, or never, and is ended after `patience` idle waits. While
- * `busy`, its process computes flat out; while `mainBusy`, Gui's main process does. The
- * watchdog's clock runs at half speed, so a timer the test machine runs late doesn't count as
- * main held up; `jump` moves it on.
+ * A page that answers after `delay`, or never, and is ended after `patience` idle waits, on a
+ * machine half its cores of which are busy. While `busy`, its process computes flat out; while
+ * `mainBusy`, Gui's main process does. The watchdog's clock runs at half speed, so a timer the
+ * test machine runs late doesn't count as main held up; `jump` moves it on.
  */
 function page(delay = 0, patience = 2) {
   const state = {
@@ -47,7 +56,7 @@ function page(delay = 0, patience = 2) {
     loading: false,
     devTools: false,
     asked: 0,
-    /** Times the watchdog read Gui's processes: once after each wait */
+    /** Times the watchdog read what Gui and the machine used: once after each wait */
     read: 0,
     pasted: 0,
     busy: false,
@@ -107,15 +116,17 @@ function page(delay = 0, patience = 2) {
         state.delay = 0
         state.busy = false
       },
-      processes: (): ProcessCpu[] => {
+      read: () => {
         state.read++
-        if (state.blind) return [{ pid: state.pid, type: 'Tab' }]
-        return [
-          { pid: state.pid, type: 'Tab', cpu: pageCpu },
+        if (state.blind) return reading([{ pid: state.pid, type: 'Tab' }])
+        const at = performance.now()
+        const processes = [
+          { pid: state.pid, type: 'Tab', cpu: pageCpu, memory: MEMORY },
           { pid: 100, type: 'Browser', cpu: mainCpu },
           // The user's own preview, computing all the time.
-          { pid: 200, type: 'Tab', cpu: performance.now() / 1000 },
+          { pid: 200, type: 'Tab', cpu: at / 1000 },
         ]
+        return reading(processes, at, at / 2, 312 * 1024)
       },
       disturbance: () => state.disturbance,
       now,
@@ -126,7 +137,7 @@ function page(delay = 0, patience = 2) {
   return { wc, state, log, ended, now, stop }
 }
 
-test('a page that answers is left alone, and its processes are never read', async () => {
+test('a page that answers is left alone, and nothing is read of it or the machine', async () => {
   const { wc, state, log, stop } = page()
   wc.emit('focus')
   await settled()
@@ -154,6 +165,8 @@ test.each([
     expect(ended).toEqual([
       expect.objectContaining({ asked, state: 'idle', page: 0, rest: 0, after: null }),
     ])
+    expect(ended[0]).toMatchObject({ memory: MEMORY, free: 312 * 1024 })
+    expect(ended[0].machine).toBeCloseTo(0.5)
     // In its new process it answers, and it's still watched.
     wc.emit('focus')
     await settled()
@@ -403,27 +416,30 @@ test('a page whose CPU time cannot be read is ended as before, once idle or not'
   await settled()
   stop()
   expect(log).toEqual(['trace 1', 'revive'])
-  expect(ended).toEqual([expect.objectContaining({ state: 'unknown', page: null, rest: null })])
+  expect(ended).toEqual([
+    expect.objectContaining({ state: 'unknown', page: null, rest: null, memory: null }),
+  ])
 })
 
 test('what a page did is read from its own process, main and the GPU process', () => {
-  const before = [
+  const before = reading([
     { pid: 1, type: 'Tab', cpu: 10 },
     { pid: 2, type: 'Browser', cpu: 5 },
     { pid: 3, type: 'GPU', cpu: 7 },
     { pid: 4, type: 'Tab', cpu: 0 },
     { pid: 5, type: 'Utility', cpu: 0 },
-  ]
-  const after = (page: number, browser: number, gpu: number) => [
-    { pid: 1, type: 'Tab', cpu: 10 + page },
-    { pid: 2, type: 'Browser', cpu: 5 + browser },
-    { pid: 3, type: 'GPU', cpu: 7 + gpu },
-    // Another page, and a helper (the iPhone's): neither is waited on.
-    { pid: 4, type: 'Tab', cpu: 100 },
-    { pid: 5, type: 'Utility', cpu: 100 },
-    // Started meanwhile: it has no earlier time to count from.
-    { pid: 6, type: 'GPU', cpu: 50 },
-  ]
+  ])
+  const after = (page: number, browser: number, gpu: number) =>
+    reading([
+      { pid: 1, type: 'Tab', cpu: 10 + page },
+      { pid: 2, type: 'Browser', cpu: 5 + browser },
+      { pid: 3, type: 'GPU', cpu: 7 + gpu },
+      // Another page, and a helper (the iPhone's): neither is waited on.
+      { pid: 4, type: 'Tab', cpu: 100 },
+      { pid: 5, type: 'Utility', cpu: 100 },
+      // Started meanwhile: it has no earlier time to count from.
+      { pid: 6, type: 'GPU', cpu: 50 },
+    ])
   const busy = look(1, before, after(2, 0, 0), 2000)
   expect(busy.state).toBe('busy')
   expect(busy.page).toBeCloseTo(1)
@@ -437,18 +453,54 @@ test('what a page did is read from its own process, main and the GPU process', (
   expect(look(9, before, after(2, 0, 0), 2000).state).toBe('unknown')
 })
 
+test('the page’s memory and what the machine did over the wait are read with it', () => {
+  const page = { pid: 1, type: 'Tab', cpu: 10 }
+  const other = { pid: 2, type: 'Tab', cpu: 0, memory: { ...MEMORY, workingSetSize: 1 } }
+  // Four cores, over 2 s: 8 s in all, 240 ms of them idle.
+  const before = reading([page], 100_000, 60_000, 900_000)
+  const after = reading([other, { ...page, memory: MEMORY }], 108_000, 60_240, 312 * 1024)
+  const seen = look(1, before, after, 2000)
+  expect(seen).toMatchObject({ state: 'idle', memory: MEMORY, free: 312 * 1024 })
+  expect(seen.machine).toBeCloseTo(0.97)
+
+  // Each is left out where it can't be read: Electron gives no memory on Linux, and Windows,
+  // Node and Electron all give 0 for what they couldn't tell.
+  const nothing = { memory: null, machine: null, free: null }
+  expect(look(1, reading([page]), reading([page]), 2000)).toMatchObject({
+    state: 'idle',
+    ...nothing,
+  })
+  const zero = { workingSetSize: 0, peakWorkingSetSize: 0 }
+  expect(look(1, reading([page]), reading([{ ...page, memory: zero }]), 2000)).toMatchObject(
+    nothing,
+  )
+  // The machine's is of a wait, so the first has none.
+  expect(look(1, null, after, 2000)).toMatchObject({ memory: MEMORY, machine: null })
+})
+
 test('a crash report says how a page that stopped answering looked, in fixed words', () => {
+  // Nothing read of its memory or the machine: neither is mentioned.
   const unanswered: Unanswered = {
     asked: 'keyboard',
     state: 'idle',
     ms: 4210,
     page: 0.004,
     rest: 0.031,
+    memory: null,
+    machine: null,
+    free: null,
     heldUp: 0,
     after: null,
   }
   expect(stoppedResponding(unanswered)).toBe(
     'stopped responding to the keyboard: idle 4 s, page cpu 0%, main+gpu cpu 3%',
+  )
+  const read = { memory: MEMORY, machine: 0.97, free: 312 * 1024 }
+  expect(stoppedResponding({ ...unanswered, ...read, asked: 'paste', ms: 32_100 })).toBe(
+    'stopped responding to a paste: idle 32 s, page cpu 0%, main+gpu cpu 3%, page 3 of 80 MB in memory, machine cpu 97%, 312 MB free',
+  )
+  expect(stoppedResponding({ ...unanswered, ...read, heldUp: 2, after: 'wake' })).toEndWith(
+    ', 312 MB free, 2 held up, after a wake',
   )
   expect(
     stoppedResponding({

@@ -1,4 +1,4 @@
-import type { Input, WebContents } from 'electron'
+import type { Input, MemoryInfo, WebContents } from 'electron'
 
 /** How long a page has to answer, in each of its waits (`watchForFreeze`). */
 const ANSWER_MS = 2000
@@ -22,13 +22,24 @@ const REST = new Set(['Browser', 'GPU'])
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-/** One of Gui's processes and the CPU time it has used, as `app.getAppMetrics()` lists it. */
-export interface ProcessCpu {
+/** One of Gui's processes and what it has used, as `app.getAppMetrics()` lists it. */
+export interface ProcessUse {
   pid: number
   /** `Tab` for a page, `Browser` for main, `GPU`, `Utility` and so on */
   type: string
   /** Seconds of CPU since it started; unset where Electron can't tell */
   cpu?: number
+  /** In KB; unset on Linux, whatever Electron's types say */
+  memory?: MemoryInfo
+}
+
+/** What Gui's processes and the whole machine have used so far. */
+export interface Reading {
+  processes: readonly ProcessUse[]
+  /** The time all the machine's cores have run, and how much of it they sat idle */
+  cores: { total: number; idle: number }
+  /** KB of memory the machine has free */
+  free: number
 }
 
 /** Something that held the machine or Gui's drawing up a moment ago. */
@@ -54,6 +65,11 @@ export interface Unanswered {
   /** Shares of one core the page, and Gui's main and GPU processes, used over its last wait */
   page: number | null
   rest: number | null
+  /** The page's memory after that wait: Windows takes back what a resting page doesn't use */
+  memory: MemoryInfo | null
+  /** Share of all its cores the machine used over that wait, and KB of memory it had free */
+  machine: number | null
+  free: number | null
   /** Waits that ran long because main or the machine was held up, which don't count */
   heldUp: number
   /** It was asked just after the machine woke, or Gui's GPU process went away */
@@ -67,51 +83,58 @@ export interface PageWatch {
   trace(pid: number): Promise<void>
   /** Ends the process and loads the page again */
   revive(unanswered: Unanswered): void
-  processes(): readonly ProcessCpu[]
+  read(): Reading
   /** The last time the machine woke or Gui's GPU process went away, if it has */
   disturbance(): Disturbance | null
   now?(): number
 }
 
-type Look = Pick<Unanswered, 'state' | 'page' | 'rest'>
+type Look = Pick<Unanswered, 'state' | 'page' | 'rest' | 'memory' | 'machine' | 'free'>
 
-/** What a page did over a wait of `ms`, from its processes' CPU times before and after it. */
-export function look(
-  pid: number,
-  before: readonly ProcessCpu[] | null,
-  after: readonly ProcessCpu[],
-  ms: number,
-): Look {
-  const was = new Map(before?.map(({ pid, cpu }) => [pid, cpu]))
-  const used = ({ pid, cpu }: ProcessCpu) => {
+/** How a page and the machine did over a wait of `ms`, from what was read before and after it. */
+export function look(pid: number, before: Reading | null, after: Reading, ms: number): Look {
+  const was = new Map(before?.processes.map(({ pid, cpu }) => [pid, cpu]))
+  const used = ({ pid, cpu }: ProcessUse) => {
     const earlier = was.get(pid)
     return cpu === undefined || earlier === undefined ? null : Math.max(0, cpu - earlier)
   }
-  const mine = after.find((process) => process.pid === pid)
+  const mine = after.processes.find((process) => process.pid === pid)
+  const ran = before ? after.cores.total - before.cores.total : 0
+  const around = {
+    // What can't be read is given as 0.
+    memory: mine?.memory?.peakWorkingSetSize ? mine.memory : null,
+    machine: before && ran > 0 ? 1 - (after.cores.idle - before.cores.idle) / ran : null,
+    free: after.free || null,
+  }
   const page = mine ? used(mine) : null
-  if (page === null || ms <= 0) return { state: 'unknown', page: null, rest: null }
+  if (page === null || ms <= 0) return { state: 'unknown', page: null, rest: null, ...around }
   // Not other pages, or helpers like the iPhone's: the user's own previews may compute all
   // they like, and no page waits on them.
   let rest = 0
-  for (const process of after) {
+  for (const process of after.processes) {
     if (process.pid !== pid && REST.has(process.type)) rest += used(process) ?? 0
   }
   const seconds = ms / 1000
   const share = { page: page / seconds, rest: rest / seconds }
   const state = share.page >= BUSY_PAGE ? 'busy' : share.rest >= BUSY_REST ? 'waiting' : 'idle'
-  return { state, ...share }
+  return { state, ...share, ...around }
 }
 
 /**
  * What a crash report says of a page ended because it stopped answering: fixed words and
- * numbers, never anything of the page's.
+ * numbers, never anything of the page's, nor which key it got or what was pasted.
  */
-export function stoppedResponding({ asked, state, ms, page, rest, heldUp, after }: Unanswered) {
+export function stoppedResponding(unanswered: Unanswered) {
+  const { asked, state, ms, page, rest, memory, machine, free, heldUp, after } = unanswered
   const percent = (share: number) => `${Math.round(share * 100)}%`
+  const mb = (kb: number) => Math.round(kb / 1024)
   const to = asked === 'keyboard' ? 'the keyboard' : `a ${asked}`
   return [
     `stopped responding to ${to}: ${state} ${Math.round(ms / 1000)} s`,
     page !== null && rest !== null && `page cpu ${percent(page)}, main+gpu cpu ${percent(rest)}`,
+    memory && `page ${mb(memory.workingSetSize)} of ${mb(memory.peakWorkingSetSize)} MB in memory`,
+    machine !== null && `machine cpu ${percent(machine)}`,
+    free !== null && `${mb(free)} MB free`,
     heldUp > 0 && `${heldUp} held up`,
     after === 'wake' && 'after a wake',
     after === 'gpu' && 'after a GPU restart',
@@ -178,9 +201,9 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
       loads !== loadsAsked ||
       wc.isLoadingMainFrame() ||
       wc.isDevToolsOpened()
-    // Its processes' CPU times are read only once it hasn't answered: a page that does costs
-    // nothing more.
-    let before: readonly ProcessCpu[] | null = null
+    // What Gui and the machine used is read only once it hasn't answered: a page that does
+    // costs nothing more.
+    let before: Reading | null = null
     let waited = 0
     let fair = 0
     let idle = 0
@@ -190,7 +213,7 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
       await Promise.race([answer, sleep(wait)])
       if (answered || gone()) return
       const took = now() - started
-      const latest = watch.processes()
+      const latest = watch.read()
       const seen = look(pid, before, latest, took)
       before = latest
       // A wait that ran long is main or the whole machine held up (it slept): the answer may

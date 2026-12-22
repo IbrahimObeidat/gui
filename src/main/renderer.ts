@@ -1,9 +1,10 @@
+import { cpus, freemem } from 'node:os'
 import { join } from 'node:path'
 import { app, powerMonitor, type WebContents } from 'electron'
 import { IS_MAC } from '../shared/platform'
 import { appEnding, sendCrashReport } from './crash-reports'
 import { openExternal } from './desktop-open'
-import { type Disturbance, stoppedResponding, watchForFreeze } from './frozen-page'
+import { type Disturbance, type Reading, stoppedResponding, watchForFreeze } from './frozen-page'
 import { execFile } from './process'
 import { RendererExits } from './renderer-exits'
 
@@ -103,22 +104,33 @@ function keepAlive(wc: WebContents) {
       froze = stoppedResponding(unanswered)
       wc.forcefullyCrashRenderer()
     },
-    processes: appProcesses,
+    read: readUse,
     disturbance: () => disturbed,
   })
 }
 
-/** Gui's processes and the CPU time each has used, for telling a busy page from a stuck one. */
+/** Gui's processes and what each has used, for telling a busy page from a stuck one. */
 function appProcesses() {
   try {
-    return app.getAppMetrics().map(({ pid, type, cpu }) => ({
+    return app.getAppMetrics().map(({ pid, type, cpu, memory }) => ({
       pid,
       type,
       cpu: cpu.cumulativeCPUUsage,
+      memory,
     }))
   } catch {
     return []
   }
+}
+
+/** Those, and what the machine itself does: a page may only be waiting for its turn on it. */
+function readUse(): Reading {
+  const cores = { total: 0, idle: 0 }
+  for (const { times } of cpus()) {
+    cores.total += times.user + times.nice + times.sys + times.idle + times.irq
+    cores.idle += times.idle
+  }
+  return { processes: appProcesses(), cores, free: freemem() / 1024 }
 }
 
 /** When the machine last woke or its screen was unlocked, or Gui's GPU process went away. */
