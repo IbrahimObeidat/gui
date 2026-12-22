@@ -27,6 +27,7 @@ import { motionMs, usePresence } from '../lib/motion'
 import {
   GroupLabel,
   MenuRow,
+  POPOVER_LIST,
   Popover,
   PopoverNote,
   type PopoverPlacement,
@@ -596,9 +597,10 @@ function ModelPicker({ id, instant, open, meta, placement, button, onClose }: Mo
         title={[entry.name, other ? entry.agentName : null, note === 'New chat' ? note : null]
           .filter(Boolean)
           .join(' · ')}
-        highlighted={index === activeIndex}
+        // The keyboard's row is highlighted; any other takes the same look under the pointer,
+        // which leaves the keyboard's where it is.
+        highlighted={index === activeIndex || undefined}
         selected={selected}
-        className="hover:bg-accent-soft hover:text-accent-text hover:**:text-accent-text"
         onClick={() => pick(row)}
       >
         {note !== null || shownTab === null ? (
@@ -785,10 +787,8 @@ function ModelPicker({ id, instant, open, meta, placement, button, onClose }: Mo
         aria-label="Models"
         tabIndex={-1}
         hidden={!!asking}
-        className={cn(
-          'min-h-0 overflow-y-auto scroll-stable overscroll-contain outline-none',
-          rows.length > 0 && 'p-1',
-        )}
+        // Its group labels stick to the top, so only the bottom edge fades.
+        className={cn(POPOVER_LIST, 'scroll-fade-bottom outline-none', rows.length === 0 && 'p-0')}
       >
         {shown.map((section, number) =>
           section.label === null ? (
@@ -805,9 +805,9 @@ function ModelPicker({ id, instant, open, meta, placement, button, onClose }: Mo
                 as="div"
                 id={`${id}-group-${number}`}
                 // Pinned while its rows scroll under it (flush with the list's top, past its
-                // p-1), so a long provider's models still say whose they are.
+                // 6px inset), so a long provider's models still say whose they are.
                 className={cn(
-                  'sticky -top-1 z-sticky truncate bg-overlay px-2 pt-1.5 pb-1',
+                  'sticky -top-1.5 z-sticky truncate bg-overlay px-2 pt-1.5 pb-1',
                   section.agentId && 'flex items-center gap-1.5',
                 )}
               >

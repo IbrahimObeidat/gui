@@ -3,7 +3,7 @@ import { commandLabel, commandQuery, filterCommands, insertCommand } from '../..
 import type { AgentCommand } from '../../../shared/types'
 import { gui } from '../lib/api'
 import { motionMs, usePresence } from '../lib/motion'
-import { MenuRow, Popover, PopoverNote } from '../lib/surface'
+import { MenuRow, POPOVER_LIST, Popover, PopoverNote } from '../lib/surface'
 
 /** `/name ` with nothing typed after it yet: the command whose input hint to show. */
 function awaitingInput(text: string, commands: AgentCommand[]) {
@@ -130,12 +130,7 @@ export function useCommandMenu({
       className="max-h-56 shrink-0"
     >
       {rows.length > 0 ? (
-        <div
-          id={listId}
-          role="listbox"
-          aria-label="Commands"
-          className="min-h-0 overflow-y-auto scroll-stable overscroll-contain p-1"
-        >
+        <div id={listId} role="listbox" aria-label="Commands" className={POPOVER_LIST}>
           {rows.map((command, index) => (
             <MenuRow
               key={command.name}

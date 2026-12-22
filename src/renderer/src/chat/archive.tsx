@@ -10,6 +10,7 @@ import { motionMs, usePresence } from '../lib/motion'
 import {
   GroupLabel,
   ListRow,
+  POPOVER_LIST,
   Popover,
   PopoverNote,
   type PopoverPlacement,
@@ -216,7 +217,7 @@ function ArchiveList({ id, open, placement, button, onClose }: ArchiveListProps)
       ) : shown.length === 0 ? (
         <PopoverNote>No chats match</PopoverNote>
       ) : (
-        <ul className="min-h-0 overflow-y-auto scroll-stable overscroll-contain p-1">
+        <ul className={POPOVER_LIST}>
           {shown.slice(0, limit).map((chat) => (
             <ArchivedRow
               key={chat.id}

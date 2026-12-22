@@ -1,6 +1,6 @@
 import { type ComponentProps, type ReactNode, useId } from 'react'
 import { Card, SectionHeader } from '../lib/surface'
-import { TextButton } from '../lib/ui'
+import { Button } from '../lib/ui'
 
 /*
  * The one recipe for every Settings section:
@@ -8,7 +8,7 @@ import { TextButton } from '../lib/ui'
  *   an optional line about it, then a List of rows or a Card
  * - cards and rows share a 12px inset (p-3, ListItem's px-3), so their edges line up
  * - buttons in rows and cards are md (the Button default); a group's own actions are
- *   GroupActions, text-sized, beside its label
+ *   GroupActions, small ghost buttons at the end of its label's line
  */
 
 interface SettingsGroupProps {
@@ -34,9 +34,12 @@ export function SettingsGroup({ heading, action, description, children }: Settin
   )
 }
 
-/** A group's own action, beside its label: "Check again", "Refresh". */
-export function GroupAction(props: ComponentProps<typeof TextButton>) {
-  return <TextButton {...props} />
+/**
+ * A group's own action, at the end of its label's line: "Check again", "Refresh". A small ghost
+ * button pulled out by its padding, so its label ends on the column's edge.
+ */
+export function GroupAction(props: Omit<ComponentProps<typeof Button>, 'variant' | 'size'>) {
+  return <Button variant="ghost" size="sm" bleed="end" {...props} />
 }
 
 interface IdentityCardProps {

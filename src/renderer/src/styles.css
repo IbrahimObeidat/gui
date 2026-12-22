@@ -542,6 +542,15 @@
     calc(100% - 24px) 100%;
 }
 
+/* The bottom edge alone, for a list whose group labels stick to its top (the model picker's):
+   fading the top would fade them too. */
+@utility scroll-fade-bottom {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fade-bottom)), transparent);
+  animation: fade-bottom linear both;
+  animation-timeline: scroll(self);
+  animation-range: calc(100% - 24px) 100%;
+}
+
 /* The same sideways: a row of tabs that scrolls (SCROLLING_TABLIST in lib/tabs.tsx), a code
    block in agent markdown. */
 @property --fade-left {

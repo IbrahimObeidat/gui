@@ -148,7 +148,7 @@ export function Canvas({ state }: { state: WindowState }) {
           scrolls from the top in a short window. */}
       <div
         className={cn(
-          'absolute inset-0 flex flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges] p-8',
+          'absolute inset-0 flex flex-col overflow-y-auto scroll-centered p-8',
           !state.project && 'pt-20',
         )}
       >

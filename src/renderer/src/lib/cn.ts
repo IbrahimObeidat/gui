@@ -8,7 +8,7 @@ const { isNumber } = validators
  * Tailwind's own scales; these are Gui's (styles.css), so `text-small` reads as a size rather
  * than a color, and `z-chrome` as a layer.
  */
-const merge = extendTailwindMerge<'scroll-stable'>({
+const merge = extendTailwindMerge<'scroll-stable' | 'scroll-fade'>({
   override: {
     theme: {
       color: [
@@ -59,6 +59,8 @@ const merge = extendTailwindMerge<'scroll-stable'>({
       z: [{ z: ['sticky', 'chrome', 'popover'] }],
       // scroll-stable-3: the right padding a scroller keeps beside its scrollbar (styles.css)
       'scroll-stable': [{ 'scroll-stable': [isNumber] }],
+      // Which of a scroller's edges fade: both, or the bottom alone
+      'scroll-fade': ['scroll-fade', 'scroll-fade-bottom'],
     },
     conflictingClassGroups: {
       p: ['scroll-stable'],
