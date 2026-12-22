@@ -21,7 +21,7 @@ import {
 import { type ChatTurnUpdate, TurnPublisher } from '../shared/chat-transport'
 import { invokedCommand, parseCommands, sendsContext, takesContext } from '../shared/commands'
 import { editDiffs } from '../shared/edit-diff'
-import { pickRef } from '../shared/image-refs'
+import { pickRef, wordlessPrompt } from '../shared/image-refs'
 import { replyText } from '../shared/reply-text'
 import {
   type AgentCommand,
@@ -273,13 +273,12 @@ const FIX_PROMPT = 'The app has errors. Find the cause and fix them.'
 /** What "Fix with agent" on a failed start asks; Gui's report on it rides along. */
 export const STARTUP_PROMPT = "My app won't start. Find out why and fix it."
 
-/** What an image sent without text asks for; also what the transcript and history show. */
-const imagePrompt = (count: number) =>
-  `Use the attached ${count === 1 ? 'image' : 'images'} as a reference.`
-
 /** What a message asks the agent; empty when there's nothing to send. */
-const messagePrompt = (text: string, images: ImageAttachment[]) =>
-  text.trim() || (images.length ? imagePrompt(images.length) : '')
+const messagePrompt = (
+  text: string,
+  images: ImageAttachment[],
+  recordings: RecordingAttachment[] = [],
+) => text.trim() || wordlessPrompt(images.length, recordings.length)
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -1153,7 +1152,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
       const { images, recordings = [], followUp, textEdit, selection } = sent.payload
       const item: QueuedMessage = {
         id: randomUUID(),
-        prompt: messagePrompt(sent.text, images) || sent.text,
+        prompt: messagePrompt(sent.text, images, recordings) || sent.text,
         context: withoutScreenshots(selection),
         attachments: images.map(({ name, thumbnail }) => ({ name, thumbnail })),
         recordings,
@@ -1246,11 +1245,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
     const item = this.meta.queue.find((queued) => queued.id === id)
     if (!item || this.steering.has(id)) return
     const payload = this.queued.get(id)
-    const prompt =
-      messagePrompt(text, payload?.images ?? []) ||
-      (item.recordings?.length
-        ? 'Inspect the attached preview recording, especially its animations.'
-        : '')
+    const prompt = messagePrompt(text, payload?.images ?? [], item.recordings)
     if (!prompt || prompt === item.prompt) return
     this.patchMeta({
       queue: this.meta.queue.map((queued) => (queued.id === id ? { ...queued, prompt } : queued)),
@@ -1703,11 +1698,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
     textEdit: TextEdit | null = queued?.textEdit ?? null,
     spoken: boolean = queued?.spoken === true,
   ): boolean {
-    const prompt =
-      messagePrompt(text, images) ||
-      (recordings.length
-        ? 'Inspect the attached preview recording, especially its animations.'
-        : '')
+    const prompt = messagePrompt(text, images, recordings)
     if (!prompt || this.lock || this.disposed) return false
 
     // A session command (/compact, /rename…) goes to the agent alone: the picked element
@@ -1821,11 +1812,7 @@ export class ChatController extends EventEmitter<ChatEvents> {
     textEdit: TextEdit | null = null,
     spoken = false,
   ): QueueEntry | null {
-    const prompt =
-      messagePrompt(text, images) ||
-      (recordings.length
-        ? 'Inspect the attached preview recording, especially its animations.'
-        : '')
+    const prompt = messagePrompt(text, images, recordings)
     if (!prompt) return null
     const selection = this.outgoingSelection
     const item: QueuedMessage = {
