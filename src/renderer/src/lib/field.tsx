@@ -30,7 +30,12 @@ const FieldContext = createContext<{ id: string; describedBy?: string; invalid?:
   null,
 )
 
-function useField() {
+/**
+ * What a control inside a `Field` takes from it: its id, the line under it that describes it,
+ * and whether its value is wrong (which draws its edge in red). Every field here uses it, and
+ * so do the kit's (components/ui).
+ */
+export function useField() {
   const field = useContext(FieldContext)
   return field
     ? { id: field.id, 'aria-describedby': field.describedBy, 'aria-invalid': field.invalid }

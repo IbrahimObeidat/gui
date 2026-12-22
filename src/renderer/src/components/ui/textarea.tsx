@@ -1,7 +1,7 @@
 import { Textarea as TextareaPrimitive } from '@ui-sdk/react/textarea'
 import type { ComponentProps } from 'react'
 import { cn } from '../../lib/cn'
-import { FIELD } from '../../lib/field'
+import { FIELD, useField } from '../../lib/field'
 
 /** brijr/ui Textarea built on `@ui-sdk/react/textarea`, in lib/field.tsx's one field look. */
 function Textarea({
@@ -12,8 +12,11 @@ function Textarea({
   className?: string
   mono?: boolean
 }) {
+  // Inside a lib `Field`: its id, its hint or error, and the red edge when it's wrong.
+  const field = useField()
   return (
     <TextareaPrimitive
+      {...field}
       className={cn(
         FIELD,
         'w-full min-w-0 resize-none py-1.5 text-body',
