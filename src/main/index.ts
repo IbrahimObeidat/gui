@@ -2133,7 +2133,7 @@ async function reopenClosedTab() {
 
 /**
  * The Agent menu's agents: none checked, since the menu acts on whichever tab is active. One
- * becomes the default, as Settings → Agents' Use does, and the active chat's agent too while
+ * becomes the default, as Settings → Agents' menu does, and the active chat's agent too while
  * nothing has been said in it; a chat that's started keeps its agent (and its turn running).
  */
 function agentItems() {

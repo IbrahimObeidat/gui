@@ -39,12 +39,12 @@ One word per concept, in every user-facing string. Code names can differ (`board
 | message | turn | Undo's tooltip (`turn-view.tsx`), Settings clear dialog (`settings.ts`) | "Restore files to how they were before this message". "You can no longer undo changes from past chats." |
 | undo history | checkpoint, snapshot, version | Settings → Storage (`storage-section.tsx`, `settings.ts`) | Settings reads "Undo history · Saved states that power Undo" and asks "Clear undo history?". Getting files back is Undo and Redo on a message, nothing else |
 | Ready | Installed (as a status) | agent status on start screen and Settings (`agent-status.tsx`) | An agent Gui found but hasn't checked yet reads **Not checked**, with a **Check now** button |
-| Not installed | not on your PATH | Settings, Agent menu sublabel | Button: "Install {name}". Hint: "Gui can't find the `x` command on this Mac." |
+| Not installed | not on your PATH | start screen, Settings, Agent menu sublabel | Button: "Install {name}" (in Settings' list it reads "Install", with the name as its accessible name). Hint on the start screen: "Gui can't find the `x` command on this Mac." |
 | Turn on / Off | Enable, Enabled | agent card (`agent-card.tsx`), Settings agent switch (`agent-row.tsx`) | Status "Off". The switch's label is the agent's name |
 | Unavailable | error, failed | agent status | Button: "Try again" |
 | Sign in | Log in, Login | everywhere | Already consistent |
-| custom agent | ACP agent | Settings → Agents (`agents-section.tsx`) | "Supports agents using the Agent Client Protocol." Spell out the name once and don't use the acronym |
-| Install {agent} for Gui | Install Gui's copy | Settings → Agents, when the user's own agent is a version Gui can't use | Theirs stays as it is |
+| custom agent | ACP agent | Settings → Agents (`agents-section.tsx`) | "For agents that use the Agent Client Protocol." Spell out the name once and don't use the acronym |
+| Install {agent} for Gui | Install Gui's copy | Settings → Agents, when the user's own agent is a version Gui can't use | Theirs stays as it is. In the list it reads "Install for Gui", with the agent's name in its accessible name |
 | this Mac | this computer | everywhere | "The projects stay on this Mac." |
 | the Gui team | WIP | crash reports (`account-section.tsx`) | "…sends the error and the Gui and macOS versions to the Gui team." |
 

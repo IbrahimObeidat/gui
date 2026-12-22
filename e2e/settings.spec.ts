@@ -211,11 +211,11 @@ test('settings switches agents, edits custom agents, and manages projects', asyn
   )
   expect(await session.app.evaluate(appMenuAgents)).not.toContain('Echo')
 
-  // Chat defaults are what new windows and chats start with: Use on a row makes it the default.
-  await expect(page.getByLabel('Default agent')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Use Codex', exact: true }).click()
+  // Chat defaults are what new windows and chats start with: the Default agent menu sets it.
+  const defaultAgent = page.getByLabel('Default agent', { exact: true })
+  await defaultAgent.selectOption('codex')
   await settingsWhere(page, 'Codex to be the default', (s) => s.defaultAgentId === 'codex')
-  await expect(page.getByRole('button', { name: 'Use Codex', exact: true })).toHaveCount(0)
+  await expect(defaultAgent).toHaveValue('codex')
   await shot(page, 'agents-default')
   // Chat position sits on the General page; there's no separate Chat tab.
   await expect(page.getByRole('button', { name: 'Chat', exact: true })).toHaveCount(0)
