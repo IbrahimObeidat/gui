@@ -26,6 +26,8 @@ export function loadFailure(code: string, url: string): PreviewError {
       return say(`Nothing is answering at ${host}. Your app may have stopped or moved.`)
     case 'ERR_CONNECTION_RESET':
     case 'ERR_CONNECTION_CLOSED':
+    case 'ERR_CONNECTION_ABORTED':
+    case 'ERR_SOCKET_NOT_CONNECTED':
     case 'ERR_EMPTY_RESPONSE':
       return say(`${host} stopped answering. Your app may have restarted or stopped.`)
     case 'ERR_TIMED_OUT':

@@ -210,7 +210,8 @@ async function settled(session: GuiSession) {
  */
 async function sheetOverPictures(session: GuiSession, label: string) {
   await settled(session)
-  expect(await viewsShow(session, true)).toBe(true)
+  // The page can be on its way again: Vite may restart itself just after it starts.
+  await waitFor(() => viewsShow(session, true), 'the views')
   const pictures = await session.app.evaluate(viewPictures)
   const waits = [await openTimed(session)]
   const sheet = session.chrome.getByRole('dialog', { name: 'Keyboard shortcuts' })

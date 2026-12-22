@@ -123,6 +123,8 @@ import { AgentViewport, viewportForWidth } from './agent-viewport'
 import { declaresOwnPermissions } from './agents'
 import { track } from './analytics'
 import type { AppStartFailure } from './analytics-queue'
+import { portOf } from './app-address'
+import { AppWait, nothingAnswered } from './app-wait'
 import { isAutoApprove, setAutoApprove as saveAutoApprove } from './auto-approve'
 import { boardIdOf, canvasId, listBoards, viewFile, writeManifest } from './board'
 import { copyFrames, pastedFrames } from './board-clipboard'
@@ -136,7 +138,7 @@ import { discardChatImages, saveChatImages } from './chat-image-assets'
 import { listedModels, modelsUnder, offersChoice, pickerFields } from './chat-models'
 import { Checkpoints } from './checkpoints'
 import { openExternal } from './desktop-open'
-import { DevServer } from './dev-server'
+import { anyLoopbackOpen, DevServer } from './dev-server'
 import { type DeveloperToolsStatus, developerTools } from './developer-tools'
 import { openExpoApp } from './device/expo'
 import { ExpoViews } from './device/expo-views'
@@ -743,6 +745,23 @@ export class ProjectTab implements ChatPanelOwner {
    * dom-ready like any page, which must not take the failure back.
    */
   private loadFailed = false
+  /**
+   * The app's page, which nothing answered as its server restarted, waited for (app-wait.ts):
+   * the preview loads it once the app answers, saying it couldn't only after GIVE_UP_MS.
+   */
+  private readonly appWait = new AppWait({
+    answers: (url) => anyLoopbackOpen(portOf(url)),
+    // Never `loadPreview`, which would take the message back each time it looks.
+    load: (url) => this.preview.webContents.loadURL(url),
+    // A page on its way, not the error page of a load that failed (which takes a moment too).
+    busy: () => this.preview.webContents.isLoading() && !this.loadFailed,
+    giveUp: (url, failure) => this.showLoadFailure(url, failure),
+    now: () => Date.now(),
+    setTimer: (run, ms) => {
+      const timer = setTimeout(run, ms)
+      return () => clearTimeout(timer)
+    },
+  })
   /** The view that had the keyboard when the preview's page started loading (`keepKeyboard`). */
   private keyboardBeforeLoad: WebContents | null = null
   /** The user's clicks and keys in the preview, which a page needs to open a browser tab. */
@@ -2120,6 +2139,7 @@ export class ProjectTab implements ChatPanelOwner {
       devOrigin: () => this.devOrigin(),
       currentUrl: () => this.state.preview.url,
       navigate: (url) => this.loadPreview(url),
+      loaded: () => this.pageFailure(),
       openFrame: board ? (url) => this.navigateToFrame(board, url) : undefined,
       logs: () => this.getLogs(),
       viewScale: () => this.emulation.scale,
@@ -2788,6 +2808,7 @@ export class ProjectTab implements ChatPanelOwner {
     this.clearFeedbackNotice()
     this.clearFeedbackWaiters()
     this.stopWatchingForApp()
+    this.appWait.stop()
     this.declinedStart = null
     this.consent = null
     this.startedSignature = null
@@ -3060,6 +3081,8 @@ export class ProjectTab implements ChatPanelOwner {
 
   private onDevServer(state: DevServerState) {
     this.sendPhoneUrl(state)
+    // Stopped, or starting over: the page the preview waited for won't come from this run.
+    if (state.status !== 'running') this.endAppWait()
     const held = this.heldExit
     if (held?.generation === this.resources.generation && state.status === 'exited') {
       held.state = state
@@ -3144,6 +3167,7 @@ export class ProjectTab implements ChatPanelOwner {
     if (this.preview.webContents.getURL() === 'about:blank') {
       void this.loadPreview(this.state.preview.url)
     } else this.preview.webContents.reload()
+    this.showReloading()
   }
 
   /** Reloads without the cache, for a change a normal reload keeps serving stale. */
@@ -3154,6 +3178,12 @@ export class ProjectTab implements ChatPanelOwner {
     if (this.preview.webContents.getURL() === 'about:blank') {
       void this.loadPreview(this.state.preview.url)
     } else this.preview.webContents.reloadIgnoringCache()
+    this.showReloading()
+  }
+
+  /** Over Gui's own quiet load behind the message (`appWait`), nothing else says it's loading. */
+  private showReloading() {
+    if (this.appWait.loadingBehind) this.patchPreview({ loading: true })
   }
 
   /** Agent-callable preview device switch/query, respecting project lifetime and simulator boot. */
@@ -3480,12 +3510,63 @@ export class ProjectTab implements ChatPanelOwner {
   }
 
   private async loadPreview(url: string) {
+    // A load of its own, from the user, the agent or Gui: whatever the preview waited for is
+    // behind it.
+    this.appWait.stop()
     this.patchPreview({ url, error: null })
     try {
       await this.preview.webContents.loadURL(url)
     } catch {
       // did-fail-load reports the error state
     }
+  }
+
+  /** The card that says the page at `url` couldn't load, and why (`failure`, a net error). */
+  private showLoadFailure(url: string, failure: string) {
+    // The address is the one that failed, which Try again (a reload) loads again.
+    this.patchPreview({ url, error: loadFailure(failure, url), visible: false, loading: false })
+  }
+
+  /**
+   * `url` is the app's own, from its server on this computer, which is running: when nothing
+   * answers there, the preview waits for it. Not a remote preview's, a canvas's, nor another
+   * address the user typed. (A website the agent opened, and a phone, have pages of their own.)
+   */
+  private waitsForApp(url: string) {
+    // Its own state: a quit held back from the UI (`heldExit`) has stopped it all the same.
+    return this.resources.devServer?.state.status === 'running' && this.isAppPage(url)
+  }
+
+  /** `url` is on the app's own server, on this computer. */
+  private isAppPage(url: string) {
+    if (this.state.remote || this.resources.board) return false
+    const origin = originOf(url)
+    return origin !== null && this.appOrigins().includes(origin)
+  }
+
+  /** Ends a wait for the app's page: the page it showed on its way isn't, unless it is. */
+  private endAppWait() {
+    const silent = this.appWait.silent
+    this.appWait.stop()
+    if (silent && !this.preview.webContents.isLoading()) this.patchPreview({ loading: false })
+  }
+
+  /**
+   * Once a load in the preview is over, and Gui done waiting for an app whose server was
+   * restarting (app-wait.ts): why the page isn't there, for the agent, or null when it is.
+   */
+  private async pageFailure(): Promise<string | null> {
+    const outcome = await this.appWait.settled()
+    const { visible, error, url } = this.state.preview
+    if (visible && !error) return null
+    if (outcome === 'gave-up' && url) {
+      return `Nothing is answering at ${new URL(url).host} yet, so the page isn't loaded. Gui loads it in the preview once the app answers; dev_server_logs shows what its server is doing.`
+    }
+    if (error) return `The page didn't load: ${error.message}`
+    if (outcome === 'ended') {
+      return "The page didn't load. dev_server_logs shows what the app's server is doing."
+    }
+    return null
   }
 
   private bindPreview() {
@@ -3498,13 +3579,15 @@ export class ProjectTab implements ChatPanelOwner {
       this.host.sendChrome(this, Events.findResult, result)
     })
     wc.on('did-start-loading', () => {
-      if (activeWc()) this.patchPreview({ loading: true })
+      // Gui's own look behind the message that the app couldn't load (app-wait.ts) isn't shown.
+      if (activeWc() && !this.appWait.loadingBehind) this.patchPreview({ loading: true })
     })
     wc.on('did-stop-loading', () => {
       if (!activeWc()) return
       this.keepKeyboard()
       this.keyboardBeforeLoad = null
-      this.patchPreview({ loading: false })
+      // Waiting for the app before saying it couldn't load, the page is still on its way.
+      if (!this.appWait.silent) this.patchPreview({ loading: false })
       // The open frame's page loaded: it didn't hang the preview on its way in.
       const board = this.resources.board
       if (board?.openId && board.frameAt(this.committedUrl) === board.openId) this.clearFrameCheck()
@@ -3514,6 +3597,8 @@ export class ProjectTab implements ChatPanelOwner {
     wc.on('did-start-navigation', (event) => {
       if (!activeWc() || !event.isMainFrame || event.isSameDocument) return
       this.loadFailed = false
+      // Somewhere else (Back, a link): the page the preview waited for isn't wanted any more.
+      if (event.url !== this.appWait.url) this.endAppWait()
       // An edit in place goes with its page.
       this.textEdit = null
       this.keyboardBeforeLoad = this.keyboardOwner()
@@ -3539,6 +3624,7 @@ export class ProjectTab implements ChatPanelOwner {
       if (!activeWc()) return
       this.keepKeyboard()
       if (this.loadFailed || wc.getURL() === 'about:blank') return
+      this.appWait.shown()
       this.patchPreview({ visible: true, error: null })
     })
     wc.on('did-navigate', (_event, url) => {
@@ -3563,13 +3649,17 @@ export class ProjectTab implements ChatPanelOwner {
       // -3 is ERR_ABORTED, which fires for superseded navigations.
       if (!activeWc() || !isMainFrame || code === -3 || url === this.reloadingFrame) return
       this.loadFailed = true
-      // The address is the one that failed, which Try again (a reload) loads again.
-      this.patchPreview({
-        url,
-        error: loadFailure(description, url),
-        visible: false,
-        loading: false,
-      })
+      // Nothing answered at the app's own address while its server runs: it's restarting, most
+      // likely, so the preview waits for it (app-wait.ts) and the page stays on its way.
+      if (nothingAnswered(description) && this.waitsForApp(url)) {
+        this.appWait.failed(url, description)
+        if (this.appWait.silent) {
+          this.patchPreview({ url, error: null, visible: false, loading: true })
+        }
+        return
+      }
+      this.appWait.stop()
+      this.showLoadFailure(url, description)
     })
     wc.on('render-process-gone', (_event, details) => {
       if (!activeWc()) return
@@ -3588,6 +3678,7 @@ export class ProjectTab implements ChatPanelOwner {
         return
       }
       this.clearFrameCheck()
+      this.appWait.stop()
       this.patchPreview({
         error: stopping?.hung ? HUNG_FRAME : crashFailure(details.reason),
         visible: false,

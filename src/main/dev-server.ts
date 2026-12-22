@@ -640,6 +640,7 @@ export class DevServer extends EventEmitter<DevServerEvents> {
   }
 }
 
-async function anyLoopbackOpen(port: number) {
+/** Something on this computer listens at `port`, over IPv4 or IPv6. */
+export async function anyLoopbackOpen(port: number) {
   return (await portOpen('127.0.0.1', port)) || (await portOpen('::1', port))
 }
