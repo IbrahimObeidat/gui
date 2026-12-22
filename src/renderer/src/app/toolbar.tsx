@@ -130,6 +130,7 @@ const PROJECT_STEPS: FitStep[] = [
   { tool: 'viewport', to: 'hidden' },
   { tool: 'rulers', to: 'hidden' },
   { tool: 'screenshot', to: 'hidden' },
+  { tool: 'zoom', to: 'hidden' },
   { tool: 'update', to: 'compact' },
   { tool: 'branch', to: 'compact' },
   { tool: 'project', to: 'compact' },
@@ -202,6 +203,9 @@ export function Toolbar({ state }: { state: WindowState }) {
   const voiced = !state.remote
   const unheard = voiceBlocked(preview, uncapturable)
   const shown = (tool: string) => fit(tool) !== 'hidden'
+  // The preview's camera, as on the design board: Ctrl+scroll zooms, the middle button pans.
+  const zoomable = preview.target === 'web' && appUp(state) && !preview.website
+  const zoom = preview.frame ? preview.frame.scale : preview.zoom
 
   if (state.board) return <BoardToolbar state={state} board={state.board} named={!tabbed} />
 
@@ -248,6 +252,12 @@ export function Toolbar({ state }: { state: WindowState }) {
     })
   if (voiced && !shown('voice')) tools.push(voiceItem(preview, unheard))
   if (tools.length) section(...tools)
+  if (zoomable && !shown('zoom'))
+    section(
+      { id: 'zoomOut', label: 'Zoom Out', shortcut: 'zoomOut' },
+      { id: 'zoomFit', label: 'Zoom to Fit' },
+      { id: 'zoomIn', label: 'Zoom In', shortcut: 'zoomIn' },
+    )
 
   const agentEdge = preview.agent !== null && !preview.frame && preview.target === 'web'
   const showControls = !tabbed && state.windowControls
@@ -329,6 +339,31 @@ export function Toolbar({ state }: { state: WindowState }) {
             />
           </div>
 
+          {zoomable && shown('zoom') && (
+            <div className="flex shrink-0 items-center gap-1">
+              <IconButton
+                label="Zoom out"
+                shortcut="zoomOut"
+                icon={Minus}
+                onClick={() => gui.zoomPreview(-1)}
+                className={HIT_AREA}
+              />
+              <ZoomPercent
+                zoom={zoom}
+                action="zoom to fit"
+                title="Zoom to fit"
+                onClick={() => gui.fitPreview()}
+              />
+              <IconButton
+                label="Zoom in"
+                shortcut="zoomIn"
+                icon={Plus}
+                onClick={() => gui.zoomPreview(1)}
+                className={HIT_AREA}
+              />
+            </div>
+          )}
+
           {overflowing && (
             <MoreButton
               items={more}
@@ -337,6 +372,9 @@ export function Toolbar({ state }: { state: WindowState }) {
                 else if (id === 'voice') gui.toggleVoice()
                 else if (id === 'rulers') gui.toggleRulers()
                 else if (id === 'screenshot') void screenshotUnder(button)
+                else if (id === 'zoomOut') gui.zoomPreview(-1)
+                else if (id === 'zoomFit') gui.fitPreview()
+                else if (id === 'zoomIn') gui.zoomPreview(1)
                 else chooseViewport(id)
               }}
             />
@@ -1366,15 +1404,13 @@ function BackToApp() {
 }
 
 /**
- * A zoom level as a ghost button that sets it back: the canvas's (to fit, between its zoom
- * buttons), and Desktop's page zoom while it isn't 100% (`inField`: in the address field,
- * like a browser's). A device frame's label shows its own.
+ * A zoom level as a ghost button that sets it back: the preview's (to fit), and the board's
+ * (to fit, between its zoom buttons). A device frame's label shows its own.
  */
 function ZoomPercent({
   zoom,
   action,
   title,
-  inField = false,
   shortcut,
   onClick,
 }: {
@@ -1382,7 +1418,6 @@ function ZoomPercent({
   /** What a click does, after the level in its name: "zoom to fit" */
   action: string
   title: string
-  inField?: boolean
   shortcut?: ShortcutId
   onClick: () => void
 }) {
@@ -1394,15 +1429,11 @@ function ZoomPercent({
       title={shortcut ? withShortcut(title, shortcut) : title}
       aria-keyshortcuts={shortcut && ariaShortcut(shortcut)}
       onClick={onClick}
-      className={
-        inField
-          ? cn(IN_FIELD, 'px-1.5 text-caption font-medium tabular-nums')
-          : cn(
-              HIT_AREA,
-              'no-drag flex h-7 min-w-12 shrink-0 items-center justify-center rounded-md px-1.5 text-caption font-medium text-subtle tabular-nums transition-[color,background-color,opacity] hover:bg-hover hover:text-fg',
-              PRESS,
-            )
-      }
+      className={cn(
+        HIT_AREA,
+        'no-drag flex h-7 min-w-12 shrink-0 items-center justify-center rounded-md px-1.5 text-caption font-medium text-subtle tabular-nums transition-[color,background-color,opacity] hover:bg-hover hover:text-fg',
+        PRESS,
+      )}
     >
       {percent}%
     </button>
@@ -1513,22 +1544,7 @@ function AddressBar({ state }: { state: WindowState }) {
           trailing={
             <span className="flex shrink-0 items-center gap-1 pr-1 pl-1.5">
               {preview.agent && draft === null && <PreviewAgentPill agent={preview.agent} />}
-              {website ? (
-                <BackToApp />
-              ) : (
-                preview.target === 'web' &&
-                preview.viewport === 'desktop' &&
-                preview.zoom !== 1 && (
-                  <ZoomPercent
-                    inField
-                    zoom={preview.zoom}
-                    action="reset to 100%"
-                    title="Reset zoom"
-                    shortcut="actualSize"
-                    onClick={() => gui.zoomPreview(0)}
-                  />
-                )
-              )}
+              {website && <BackToApp />}
               {back && (
                 <IconButton
                   size="xs"

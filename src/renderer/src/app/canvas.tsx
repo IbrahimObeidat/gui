@@ -18,6 +18,7 @@ import {
   type ProjectSetup,
   type ProjectTemplate,
   projectTemplates,
+  type Rect,
   type SetupConsent,
   type ViewportFrame,
   type ViewportPreset,
@@ -114,7 +115,7 @@ export function Canvas({ state }: { state: WindowState }) {
   // A canvas: its board, or with a frame open, the frame live in the preview over this.
   if (state.board)
     return (
-      <main ref={ref} className="relative min-h-0 flex-1 bg-canvas">
+      <main ref={ref} className="relative min-h-0 flex-1 overflow-hidden bg-canvas">
         {preview.frame && preview.visible && !(sheetOver(state) && !pictured) && !morphing && (
           <ViewportEdge
             frame={preview.frame}
@@ -142,7 +143,7 @@ export function Canvas({ state }: { state: WindowState }) {
     )
 
   return (
-    <main ref={ref} className="relative min-h-0 flex-1 bg-canvas">
+    <main ref={ref} className="relative min-h-0 flex-1 overflow-hidden bg-canvas">
       {/* Main hides the preview under a sheet: its frame stays around its picture there, and
           goes with the preview when it has none. */}
       {preview.frame && preview.visible && !(sheetOver(state) && !pictured) && !morphing && (
@@ -207,13 +208,29 @@ function ViewportEdge({
   agentActive?: boolean
   agentViewport?: boolean
 }) {
+  // Clipped to the preview's area (less the rulers): zoomed in, the frame is larger than the
+  // canvas, and the chrome around it (toolbar, chat, drawer) stays clear of it.
+  const { clip, rect, label } = frame
+  const inset = (box: Rect): Rect => ({
+    x: box.x - clip.x,
+    y: box.y - clip.y,
+    width: box.width,
+    height: box.height,
+  })
   return (
-    <DeviceFrame
-      rect={frame.rect}
-      {...frameLabel(frame.viewport, frame.scale, presets)}
-      agentActive={agentActive}
-      agentViewport={agentViewport}
-    />
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute overflow-hidden"
+      style={{ left: clip.x, top: clip.y, width: clip.width, height: clip.height }}
+    >
+      <DeviceFrame
+        rect={inset(rect)}
+        label={inset(label)}
+        {...frameLabel(frame.viewport, frame.scale, presets, frame.zoomed)}
+        agentActive={agentActive}
+        agentViewport={agentViewport}
+      />
+    </div>
   )
 }
 

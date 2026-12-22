@@ -127,6 +127,8 @@ const api: GuiApi = {
   setViewport: send(Send.setViewport),
   addViewportPreset: send(Send.addViewportPreset),
   zoomPreview: send(Send.zoomPreview),
+  fitPreview: send(Send.fitPreview),
+  zoomPreviewAt: send(Send.zoomPreviewAt),
   setPreviewTarget: send(Send.setPreviewTarget),
   watchDevice: send(Send.watchDevice),
   deviceInput: send(Send.deviceInput),

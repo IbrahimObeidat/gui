@@ -151,6 +151,10 @@ export const Send = {
   setViewport: 'preview:viewport',
   addViewportPreset: 'preview:add-viewport-preset',
   zoomPreview: 'preview:zoom',
+  /** The pick overlay's ⌃/⌘ + wheel at a point over the page: zooms the preview's camera there */
+  zoomPreviewAt: 'preview:zoom-at',
+  /** Fits the preview's camera to its viewport (the toolbar's percent button) */
+  fitPreview: 'preview:fit',
   setPreviewTarget: 'preview:target',
   watchDevice: 'device:watch',
   deviceInput: 'device:input',
@@ -614,8 +618,12 @@ export interface GuiApi {
    * there of that size takes the new name. Ignored outside CUSTOM_VIEWPORT_SIDE.
    */
   addViewportPreset(name: string, width: number, height: number): void
-  /** Zooms the viewport shown in (`step` 1), out (-1), or back to 100% or fitting (0) */
+  /** Zooms the viewport shown in (`step` 1), out (-1), or to 100% (0), like the View menu */
   zoomPreview(step: 1 | -1 | 0): void
+  /** Fits the viewport shown in the canvas again (the toolbar's percent button) */
+  fitPreview(): void
+  /** ⌃/⌘ + wheel over the pick overlay at `at` (its own pixels): zooms the preview there */
+  zoomPreviewAt(at: Point, deltaY: number, ctrlKey: boolean, metaKey: boolean): void
   /**
    * Shows the project's page in the web preview or on a phone (`PreviewState.devices`), and
    * keeps it for the project. The phone already chosen, once it failed, is tried again.

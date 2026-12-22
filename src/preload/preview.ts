@@ -4,6 +4,7 @@ import { ipcRenderer } from 'electron'
 import { IS_MAC } from '../shared/platform'
 import { PreviewGuides } from '../shared/preview-guides'
 import { MAX_PREVIEW_TEXT, PreviewText } from '../shared/preview-text'
+import { type PreviewPan, PreviewView, type PreviewWheel } from '../shared/preview-view'
 import { ACCENT } from '../shared/theme'
 
 // Double-click page copy in Design mode to edit it in place: main asks for the text where it
@@ -220,6 +221,118 @@ function onBlur() {
 function onLeave() {
   finish(false)
 }
+
+// The preview's camera (main/viewport.ts): Ctrl/⌘ + wheel, or a trackpad pinch (which arrives
+// as ⌃-wheel), zooms around the pointer, and the middle button drags the page around. Heard on
+// the window before the page's own scripts run, so the app can't stop them, and the page gets
+// neither the zoom wheel nor the middle-button press. Same gestures as the design board.
+
+/** A wheel's delta in pixels, whatever unit the device reports it in. */
+function wheelPixels(event: WheelEvent) {
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
+  return event.deltaY * unit
+}
+
+window.addEventListener(
+  'wheel',
+  (event) => {
+    if (!event.isTrusted || !(event.ctrlKey || event.metaKey)) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    const deltaY = wheelPixels(event)
+    if (!Number.isFinite(deltaY) || deltaY === 0) return
+    const wheel: PreviewWheel = {
+      deltaY,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      x: event.clientX,
+      y: event.clientY,
+    }
+    ipcRenderer.send(PreviewView.wheel, wheel)
+  },
+  { capture: true, passive: false },
+)
+
+/** The grabbing cursor while the middle button drags: Gui's own style, out of the app's way. */
+let panCursor: HTMLStyleElement | null = null
+function showPanCursor(on: boolean) {
+  if (on && !panCursor) {
+    panCursor = document.createElement('style')
+    panCursor.setAttribute('data-gui-pan', '')
+    panCursor.textContent = '* { cursor: grabbing !important; }'
+    document.documentElement.append(panCursor)
+  } else if (!on && panCursor) {
+    panCursor.remove()
+    panCursor = null
+  }
+}
+
+let panning: { x: number; y: number } | null = null
+function endPan() {
+  if (!panning) return
+  panning = null
+  showPanCursor(false)
+  ipcRenderer.send(PreviewView.pan, { phase: 'end', dx: 0, dy: 0 } satisfies PreviewPan)
+}
+
+window.addEventListener(
+  'mousedown',
+  (event) => {
+    if (!event.isTrusted || event.button !== 1 || panning) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    panning = { x: event.screenX, y: event.screenY }
+    showPanCursor(true)
+    ipcRenderer.send(PreviewView.pan, { phase: 'start', dx: 0, dy: 0 } satisfies PreviewPan)
+  },
+  true,
+)
+
+window.addEventListener(
+  'mousemove',
+  (event) => {
+    if (!panning) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    // The release came where the page didn't hear it (a menu took it, or the button is up).
+    if ((event.buttons & 4) === 0) {
+      endPan()
+      return
+    }
+    const dx = event.screenX - panning.x
+    const dy = event.screenY - panning.y
+    if (dx === 0 && dy === 0) return
+    panning = { x: event.screenX, y: event.screenY }
+    ipcRenderer.send(PreviewView.pan, { phase: 'move', dx, dy } satisfies PreviewPan)
+  },
+  true,
+)
+
+window.addEventListener(
+  'mouseup',
+  (event) => {
+    if (!panning || event.button !== 1) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    endPan()
+  },
+  true,
+)
+
+// A middle click on a link would open it in a new tab: the button belongs to panning here.
+window.addEventListener(
+  'auxclick',
+  (event) => {
+    if (event.button !== 1) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  },
+  true,
+)
+
+// The window or the page going away mid-drag ends it.
+window.addEventListener('blur', endPan)
+window.addEventListener('pagehide', endPan)
 
 // Rulers and guides (main/guides.ts): guides keep to the page's content as it scrolls, so main
 // hears where it's scrolled; and ⇧R, outside the page's text fields, shows or hides them.

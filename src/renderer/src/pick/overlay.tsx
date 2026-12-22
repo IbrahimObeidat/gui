@@ -427,6 +427,18 @@ export function PickOverlay() {
       }}
       onWheel={(event) => {
         const lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
+        // Ctrl/⌘ + wheel zooms the preview's camera around the pointer, as over the page.
+        if (event.ctrlKey || event.metaKey) {
+          const deltaY = event.deltaY * lines
+          if (deltaY !== 0)
+            gui.zoomPreviewAt(
+              { x: event.clientX, y: event.clientY },
+              deltaY,
+              event.ctrlKey,
+              event.metaKey,
+            )
+          return
+        }
         gui.pickWheel(
           { x: event.clientX, y: event.clientY },
           event.deltaX * lines,
@@ -550,6 +562,18 @@ function Guide({ guide }: { guide: GuideOverlay }) {
       data-guide={guide.held ? 'held' : ''}
       onWheel={(event) => {
         const lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
+        // Ctrl/⌘ + wheel zooms the preview's camera around the pointer, as over the page.
+        if (event.ctrlKey || event.metaKey) {
+          const deltaY = event.deltaY * lines
+          if (deltaY !== 0)
+            gui.zoomPreviewAt(
+              { x: event.clientX, y: event.clientY },
+              deltaY,
+              event.ctrlKey,
+              event.metaKey,
+            )
+          return
+        }
         gui.pickWheel(
           { x: event.clientX, y: event.clientY },
           event.deltaX * lines,
