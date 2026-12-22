@@ -84,7 +84,7 @@ function Sheet({
         label={label}
         htmlFor={`${id}-${label}`}
         hint={RANGE}
-        error={sideFits(value) ? undefined : `Between ${RANGE}`}
+        error={sideFits(value) ? undefined : `Must be ${RANGE}`}
       >
         <Input
           inputMode="numeric"
