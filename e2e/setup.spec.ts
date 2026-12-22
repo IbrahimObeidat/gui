@@ -116,20 +116,27 @@ async function waitForPreview(session: GuiSession): Promise<WindowState> {
 /**
  * Intercepts `open -t` (how the app opens the env file) so creating it doesn't launch an
  * editor; returns what it opened. Patches child_process and syncs it into the app's ESM
- * imports; every other command still runs.
+ * imports; every other command still runs. An error box Gui would show instead is returned
+ * as text too: a native one would stop the app on screen until the test times out.
  */
 async function recordOpenedFiles(session: GuiSession) {
-  await session.app.evaluate(() => {
+  await session.app.evaluate(({ dialog }) => {
     const opened: string[] = []
     Object.assign(globalThis, { guiOpenedFiles: opened })
+    dialog.showErrorBox = (title, content) => {
+      opened.push(`${title}: ${content}`)
+    }
     const childProcess = process.getBuiltinModule('node:child_process')
     const execFile = childProcess.execFile
     const record = (file: string, ...rest: unknown[]) => {
       if (file !== '/usr/bin/open') return Reflect.apply(execFile, childProcess, [file, ...rest])
-      const [args, callback] = rest
+      // execFile(file, args, options?, callback): the callback comes last.
+      const [args] = rest
+      const callback = rest.at(-1)
       opened.push(Array.isArray(args) ? String(args.at(-1)) : '')
       if (typeof callback === 'function') callback(null, '', '')
-      return undefined
+      // No process started: Gui only keeps track of one with a pid.
+      return {}
     }
     Object.assign(childProcess, { execFile: record })
     process.getBuiltinModule('node:module').syncBuiltinESMExports()
