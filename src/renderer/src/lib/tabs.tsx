@@ -9,10 +9,10 @@ import { IconButton } from './ui'
  * button. Two looks, one per kind of tablist:
  *
  * - document: the window's tab strip, where each tab is a whole project. The shown tab is a
- *   raised page with an edge, like a browser's, rather than the accent-soft of every other
+ *   raised page with an edge, like a browser's, rather than the selected fill of every other
  *   selection; it's the one exception to that rule, so use it nowhere else.
  * - segment: tabs that switch what a panel shows (the drawer's dev server and terminals).
- *   Selected is accent-soft with accent text, as any other selection.
+ *   Selected is the selected fill with the full text color, as any other selection: no color.
  *
  * Either way the rest are muted and fill as the pointer passes. Only the selected tab is in
  * the tab order (roving focus); the arrow keys, Home and End move the keyboard and the
@@ -35,7 +35,7 @@ const LOOK: Record<TabLook, { selected: string; rest: string }> = {
     rest: 'border border-transparent text-muted hover:bg-hover hover:text-fg',
   },
   segment: {
-    selected: 'bg-accent-soft text-accent-text',
+    selected: 'bg-selected text-fg',
     rest: 'text-muted hover:bg-hover hover:text-fg',
   },
 }

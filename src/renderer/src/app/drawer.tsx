@@ -185,10 +185,8 @@ export function Drawer({ state }: { state: WindowState }) {
         {open && <DrawerEdge size={size} />}
         {drawn && (
           // The header recipe, but its tabs carry their own inset, so the first label lands
-          // near the 12px the recipe gives a title. Over the terminal's darker canvas, no
-          // hairline is needed.
+          // near the 12px the recipe gives a title.
           <PanelHeader
-            borderless
             className="pl-1.5"
             actions={
               <IconButton

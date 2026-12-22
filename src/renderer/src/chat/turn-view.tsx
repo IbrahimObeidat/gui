@@ -548,7 +548,6 @@ function DirectEdit({
                 {showRedo && (
                   <Button
                     size="sm"
-                    variant="soft"
                     icon={Redo2}
                     loading={busy === 'redo'}
                     onClick={() => run('redo', () => gui.redo())}
@@ -560,7 +559,6 @@ function DirectEdit({
             ) : (
               <Button
                 size="sm"
-                variant="soft"
                 icon={Undo2}
                 className="shrink-0"
                 loading={busy === 'undo'}
@@ -1769,7 +1767,6 @@ function Result({ turn, showRedo }: { turn: Turn; showRedo: boolean }) {
               {showRedo && (
                 <Button
                   size="sm"
-                  variant="soft"
                   icon={Redo2}
                   loading={busy === 'redo'}
                   onClick={() => run('redo', () => gui.redo())}
@@ -1782,7 +1779,6 @@ function Result({ turn, showRedo }: { turn: Turn; showRedo: boolean }) {
             // Stays while asking, so the row doesn't shift and focus isn't lost; it toggles the question.
             <Button
               size="sm"
-              variant="soft"
               icon={Undo2}
               loading={busy === 'undo'}
               aria-expanded={later > 0 ? asking : undefined}
