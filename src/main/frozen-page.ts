@@ -50,7 +50,10 @@ export interface Disturbance {
   by: 'wake' | 'gpu'
 }
 
-/** How a page that stopped answering looked when it was ended, for its crash report. */
+/**
+ * How a page that didn't answer looked over its last full wait, for its crash report: one that
+ * was ended, or that answered after all.
+ */
 export interface Unanswered {
   /** What it was asked after: it got the keyboard, a key, a click, or was pasted into */
   asked: 'keyboard' | 'key' | 'click' | 'paste'
@@ -60,7 +63,7 @@ export interface Unanswered {
    * time couldn't be read.
    */
   state: 'busy' | 'waiting' | 'idle' | 'unknown'
-  /** How long it had to answer, without the waits main or the machine held up */
+  /** How long it had to answer, or took to, without the waits main or the machine held up */
   ms: number
   /** Shares of one core the page, and Gui's main and GPU processes, used over its last wait */
   page: number | null
@@ -83,6 +86,8 @@ export interface PageWatch {
   trace(pid: number): Promise<void>
   /** Ends the process and loads the page again */
   revive(unanswered: Unanswered): void
+  /** It sat idle for two waits or more, and then answered: nothing else says what held it */
+  cameBack(unanswered: Unanswered): void
   read(): Reading
   /** The last time the machine woke or Gui's GPU process went away, if it has */
   disturbance(): Disturbance | null
@@ -124,13 +129,23 @@ export function look(pid: number, before: Reading | null, after: Reading, ms: nu
  * What a crash report says of a page ended because it stopped answering: fixed words and
  * numbers, never anything of the page's, nor which key it got or what was pasted.
  */
-export function stoppedResponding(unanswered: Unanswered) {
-  const { asked, state, ms, page, rest, memory, machine, free, heldUp, after } = unanswered
+export function stoppedResponding(it: Unanswered) {
+  return `stopped responding to ${what(it)}: ${it.state} ${secs(it)}${parts(it)}`
+}
+
+/** What one says of a page that sat idle for a while, and then answered. */
+export function stoodStill(it: Unanswered) {
+  return `stood still (answered ${secs(it)} after ${what(it)}: ${it.state}${parts(it)})`
+}
+
+const what = ({ asked }: Unanswered) => (asked === 'keyboard' ? 'the keyboard' : `a ${asked}`)
+const secs = ({ ms }: Unanswered) => `${Math.round(ms / 1000)} s`
+
+/** How the page and the machine looked, each part after a comma; what couldn't be read is left out. */
+function parts({ page, rest, memory, machine, free, heldUp, after }: Unanswered) {
   const percent = (share: number) => `${Math.round(share * 100)}%`
   const mb = (kb: number) => Math.round(kb / 1024)
-  const to = asked === 'keyboard' ? 'the keyboard' : `a ${asked}`
   return [
-    `stopped responding to ${to}: ${state} ${Math.round(ms / 1000)} s`,
     page !== null && rest !== null && `page cpu ${percent(page)}, main+gpu cpu ${percent(rest)}`,
     memory && `page ${mb(memory.workingSetSize)} of ${mb(memory.peakWorkingSetSize)} MB in memory`,
     machine !== null && `machine cpu ${percent(machine)}`,
@@ -140,7 +155,8 @@ export function stoppedResponding(unanswered: Unanswered) {
     after === 'gpu' && 'after a GPU restart',
   ]
     .filter(Boolean)
-    .join(', ')
+    .map((part) => `, ${part}`)
+    .join('')
 }
 
 /**
@@ -187,15 +203,18 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
     // Told by when, not by what had it asked: Ctrl alone has a page asked, and V follows.
     const pasted = asked - pastedAt < wait
     let answered = false
-    const answer = wc.mainFrame
-      .executeJavaScript('0')
-      // Gone (it crashed, or loads again) isn't frozen either.
-      .catch(() => undefined)
-      .then(() => {
+    let refused = false
+    const answer = wc.mainFrame.executeJavaScript('0').then(
+      () => {
         answered = true
-      })
+      },
+      () => {
+        refused = true
+      },
+    )
     // Crashed, loading again or being debugged: not frozen, or not to be judged.
     const gone = () =>
+      refused ||
       wc.isDestroyed() ||
       wc.getOSProcessId() !== pid ||
       loads !== loadsAsked ||
@@ -204,6 +223,9 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
     // What Gui and the machine used is read only once it hasn't answered: a page that does
     // costs nothing more.
     let before: Reading | null = null
+    let seen: Look | null = null
+    /** When it was turned to, or pasted into; later by every wait that was held up */
+    let since = pasted ? pastedAt : asked - wait / 4
     let waited = 0
     let fair = 0
     let idle = 0
@@ -211,16 +233,20 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
     for (;;) {
       const started = now()
       await Promise.race([answer, sleep(wait)])
-      if (answered || gone()) return
+      if (gone()) return
       const took = now() - started
-      const latest = watch.read()
-      const seen = look(pid, before, latest, took)
-      before = latest
       // A wait that ran long is main or the whole machine held up (it slept): the answer may
       // be waiting behind it, so it doesn't count, and the next ones have to. Held up that
       // often, it can't be told; it's asked again when turned to.
-      if (took > wait * 1.5) {
-        idle = 0
+      const long = took > wait * 1.5
+      if (long) idle = 0
+      // The wait its answer cut short isn't looked at: what held it shows in the full ones.
+      if (answered) break
+      const latest = watch.read()
+      seen = look(pid, before, latest, took)
+      before = latest
+      if (long) {
+        since += took
         if (++heldUp >= MOST_WAITS) return
         continue
       }
@@ -228,17 +254,27 @@ export function watchForFreeze(wc: WebContents, watch: PageWatch, wait = ANSWER_
       fair++
       waited += took
       const disturbed = watch.disturbance()
-      const shaken = disturbed !== null && disturbed.at > asked - MOST_WAITS * wait
       const calm = !disturbed || now() - disturbed.at > MOST_WAITS * wait
       const stuck = idle >= watch.patience && calm && !pasted
       if (!stuck && fair < MOST_WAITS) continue
       // A moment for an answer behind the last wait: on Windows and Linux, nothing is traced.
       await Promise.all([watch.trace(pid), Promise.race([answer, sleep(wait / 8)])])
-      if (answered || gone()) return
-      const after = shaken ? disturbed.by : null
-      watch.revive({ asked: pasted ? 'paste' : by, ...seen, ms: waited, heldUp, after })
-      return
+      if (gone()) return
+      break
     }
+    if (!seen) return
+    const disturbed = watch.disturbance()
+    const shaken = disturbed !== null && disturbed.at > asked - MOST_WAITS * wait
+    const unanswered: Unanswered = {
+      asked: pasted ? 'paste' : by,
+      ...seen,
+      ms: answered ? now() - since : waited,
+      heldUp,
+      after: shaken ? disturbed.by : null,
+    }
+    if (!answered) watch.revive(unanswered)
+    // One that was busy, or came back slowly from a wake, was held by what's known already.
+    else if (idle >= 2 && seen.state === 'idle' && !shaken) watch.cameBack(unanswered)
   }
 
   const turnedTo = (by: Unanswered['asked']) => {

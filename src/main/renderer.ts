@@ -4,7 +4,13 @@ import { app, powerMonitor, type WebContents } from 'electron'
 import { IS_MAC } from '../shared/platform'
 import { appEnding, sendCrashReport } from './crash-reports'
 import { openExternal } from './desktop-open'
-import { type Disturbance, type Reading, stoppedResponding, watchForFreeze } from './frozen-page'
+import {
+  type Disturbance,
+  type Reading,
+  stoodStill,
+  stoppedResponding,
+  watchForFreeze,
+} from './frozen-page'
 import { execFile } from './process'
 import { RendererExits } from './renderer-exits'
 
@@ -66,6 +72,14 @@ const exits = new RendererExits(
   appEnding,
 )
 
+/** Pages reported for standing still: once tells what holds them, however often it does. */
+const stood = new Set<string>()
+
+/** Which page, not its full address: a file URL names the user's folders. */
+function pageName(wc: WebContents) {
+  return wc.getURL().split('/').pop()?.split(/[?#]/)[0] ?? 'unknown'
+}
+
 /**
  * Gui's own pages hold no state main doesn't have, so one whose renderer crashed loads again
  * and is sent it, instead of staying blank; so does one that froze, once its renderer is ended.
@@ -86,9 +100,7 @@ function keepAlive(wc: WebContents) {
     const reason = froze ?? details.reason
     froze = null
     console.error(`[gui] ${wc.getURL()} renderer gone (${reason})`)
-    // Which page, not its full address: a file URL names the user's folders.
-    const page = wc.getURL().split('/').pop()?.split(/[?#]/)[0] ?? 'unknown'
-    exits.gone(page, { ...details, reason }, () => {
+    exits.gone(pageName(wc), { ...details, reason }, () => {
       if (!mayReload()) return
       reloads.push(Date.now())
       wc.reload()
@@ -103,6 +115,14 @@ function keepAlive(wc: WebContents) {
       if (!mayReload()) return
       froze = stoppedResponding(unanswered)
       wc.forcefullyCrashRenderer()
+    },
+    cameBack: (unanswered) => {
+      const page = pageName(wc)
+      const message = `${page} ${stoodStill(unanswered)}`
+      console.error(`[gui] ${message}`)
+      if (stood.has(page)) return
+      stood.add(page)
+      sendCrashReport({ kind: 'renderer', message })
     },
     read: readUse,
     disturbance: () => disturbed,
