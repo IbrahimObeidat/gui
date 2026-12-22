@@ -15,6 +15,7 @@ import {
   nativeImage,
   screen,
   shell,
+  type View,
   type WebContents,
   WebContentsView,
   type WebFrameMain,
@@ -201,6 +202,7 @@ import {
   recordInstalled,
   settleSetup,
 } from './setup'
+import type { StillView } from './sheet-stills'
 import { getShellEnv } from './shell-env'
 import {
   MAX_START_COMMAND,
@@ -6334,13 +6336,48 @@ export class ProjectTab implements ChatPanelOwner {
       else this.endGuide()
     }
     this.emulation.set(live ? live.emulation : emulation)
-    // Guides follow the app's own page, at rest: not mid-morph, nor under a website or a sheet.
-    const guided = visible && !live && !website && !this.resources.board
-    this.guides.place(this.host.win.contentView, guided ? bounds : null, this.host.canvas)
+    // Guides follow the app's own page, at rest: not mid-morph, nor under a website. Under a
+    // sheet the rulers stay, as the chrome around them does, beside the page's picture
+    // (sheet-stills.ts); the guides' strip views leave the window with the page.
+    const guided = this.pageShown && area.width > 0 && !live && !website && !this.resources.board
+    const strips = covered ? null : this.host.win.contentView
+    this.guides.place(strips, guided ? bounds : null, this.host.canvas)
     // Mid-morph the chrome draws the device frame where the view is; this one shows once it rests.
     const rect = inCanvas(bounds, this.host.canvas)
     this.showFrame(frame && !this.showsPhone ? { viewport, rect, scale: frame.scale } : null)
     this.panel.layoutChat()
+  }
+
+  /**
+   * The tab's views on screen, bottom to top, each where it is, for the pictures a sheet opens
+   * over (sheet-stills.ts): the page or a website over it, what lies over the page (the
+   * rulers' guides, the pick overlay) and the chat, in this window. None on a screen without
+   * views (start, setup), nor while one is on its way somewhere (a morph, the chat moving),
+   * where its picture would soon be out of place.
+   */
+  stillViews(): StillView[] {
+    if (this.morph.active || this.panel.moving) return []
+    const website = this.website
+    const pages = new Set<View>(website ? [this.preview, website.view] : [this.preview])
+    const over = new Set<View>([this.picker.view, this.chatView])
+    if (website) over.add(website.picker.view)
+    // The app's page under a website is out of sight there.
+    const unseen = website?.view.getVisible() ? this.preview : null
+    const { children } = this.host.win.contentView
+    // The rulers' guides lie just above the page, under its pick overlay: a strip view each
+    // (guides.ts).
+    const page = children.indexOf(this.preview)
+    const overlay = children.indexOf(this.picker.view)
+    const guide = (index: number) => page !== -1 && page < index && index < overlay
+    const views: StillView[] = []
+    children.forEach((child, index) => {
+      const ours = pages.has(child) || over.has(child) || guide(index)
+      if (!ours || child === unseen || !(child instanceof WebContentsView)) return
+      const rect = child.getBounds()
+      if (child.getVisible() && rect.width > 0 && rect.height > 0)
+        views.push({ view: child, rect, opaque: pages.has(child) })
+    })
+    return views
   }
 
   /** Tells the chrome where the device frame is, to draw its edge and label, when that changes. */

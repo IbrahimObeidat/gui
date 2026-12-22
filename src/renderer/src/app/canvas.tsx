@@ -57,6 +57,7 @@ import { GitHubRepositories, matchRepository, useGitHub } from './github-reposit
 import { useMorphDrawsFrame } from './layout-morph'
 import { Rulers } from './rulers'
 import { appUp, crashed, stoppedOutside } from './server-status'
+import { useStillsShown } from './sheet-stills'
 import { SignIn } from './sign-in'
 import { focusAddressBar } from './toolbar'
 
@@ -69,6 +70,8 @@ export function Canvas({ state }: { state: WindowState }) {
   const ref = useRef<HTMLElement>(null)
   // Mid-morph the frame moves with the preview's snapshot, which draws it (layout-morph.ts).
   const morphing = useMorphDrawsFrame()
+  // Under a sheet, the preview's frame stays around the preview's picture (sheet-stills.tsx).
+  const pictured = useStillsShown()
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: switching sides moves the canvas without resizing it.
   useEffect(() => {
@@ -101,7 +104,7 @@ export function Canvas({ state }: { state: WindowState }) {
   if (state.board)
     return (
       <main ref={ref} className="relative min-h-0 flex-1 bg-canvas">
-        {preview.frame && preview.visible && !sheetOver(state) && !morphing && (
+        {preview.frame && preview.visible && !(sheetOver(state) && !pictured) && !morphing && (
           <ViewportEdge
             frame={preview.frame}
             presets={state.viewportPresets}
@@ -130,8 +133,9 @@ export function Canvas({ state }: { state: WindowState }) {
 
   return (
     <main ref={ref} className="relative min-h-0 flex-1 bg-canvas">
-      {/* Main hides the preview under a sheet, and so its frame goes too. */}
-      {preview.frame && preview.visible && !sheetOver(state) && !morphing && (
+      {/* Main hides the preview under a sheet: its frame stays around its picture there, and
+          goes with the preview when it has none. */}
+      {preview.frame && preview.visible && !(sheetOver(state) && !pictured) && !morphing && (
         <ViewportEdge
           frame={preview.frame}
           presets={state.viewportPresets}
@@ -184,7 +188,7 @@ function turnRunning(state: WindowState) {
  * A fixed viewport's frame around the preview, which is the device's screen, named: "Laptop ·
  * 1440 × 900" (a canvas frame's own size: "1080 × 1080"), with the scale when it's drawn smaller.
  */
-/** A sheet of the chrome is open: main hides the preview and the chat under it. */
+/** A sheet of the chrome is open: main hides the preview and the chat under it (pictured). */
 const sheetOver = (state: WindowState) =>
   state.shortcutsOpen || state.viewportSheetOpen || state.comparison !== null
 

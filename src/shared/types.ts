@@ -1579,6 +1579,32 @@ export interface ComparisonView {
   fill: string | null
 }
 
+/**
+ * A picture of one of the tab's views, which the chrome draws under a sheet where the view is
+ * (main/sheet-stills.ts): `rect` in window DIPs, the chrome page's CSS pixels; `data` at the
+ * screen's resolution, a JPEG of a page, which fills its rect, or a PNG of a view that's
+ * see-through around what it draws (the floating chat and its shadow, an overlay).
+ */
+export interface SheetStill {
+  rect: Rect
+  type: 'image/jpeg' | 'image/png'
+  data: Uint8Array
+}
+
+/**
+ * Main to the chrome over a sheet's port: the pictures to draw, bottom to top, which it
+ * answers once they're on screen (`SheetStillsAnswer`); then to let them go, at once (the
+ * views are back over them) or fading out (they no longer match the window under the sheet).
+ */
+export type SheetStillsMessage =
+  | { type: 'show'; stills: SheetStill[] }
+  | { type: 'drop'; fade: boolean }
+
+/** The chrome's answer: the pictures are on screen, or they couldn't be drawn. */
+export interface SheetStillsAnswer {
+  type: 'painted' | 'failed'
+}
+
 export interface Turn {
   id: string
   index: number
