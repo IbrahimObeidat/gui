@@ -255,7 +255,8 @@
  * rows only fg, muted and the status colors keep it: --subtle steps up to --muted there.
  * Text reads in three clear steps: --fg what you read and act on, --muted the line beside it
  * (secondary text, controls at rest), --subtle metadata, hints and placeholders.
- * src/shared/theme.ts repeats --surface and --accent for native colors: keep them in sync.
+ * src/shared/theme.ts repeats some of these for native code and the Linux menu: keep them in
+ * sync.
  */
 :root {
   --hairline: 1px;
