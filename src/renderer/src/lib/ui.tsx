@@ -97,6 +97,11 @@ const BLEED_END: Record<ControlSize, { plain: string; icon: string }> = {
   md: { plain: '-mr-2.5', icon: '-mr-2' },
   lg: { plain: '-mr-3', icon: '-mr-2.5' },
 }
+/**
+ * Pulled out that far, its focus outline sits on its own edge rather than past it: a List
+ * clips at its rounded edge (lib/surface.tsx), and the outline would lose that side.
+ */
+const BLEED_FOCUS = 'focus-visible:-outline-offset-1'
 
 const VARIANT: Record<ButtonVariant, string> = {
   primary:
@@ -139,6 +144,7 @@ export function buttonClass({
     VARIANT[variant],
     bleed === 'start' && BLEED_START[size][icon ? 'icon' : 'plain'],
     bleed === 'end' && BLEED_END[size][trailing ? 'icon' : 'plain'],
+    bleed && BLEED_FOCUS,
   )
 }
 
