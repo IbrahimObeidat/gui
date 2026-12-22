@@ -163,10 +163,11 @@ export function useCommandMenu({
     menu || hinted ? (
       <>
         {menu}
+        {/* What to type after the command: a hint, so subtle. */}
         {hinted && (
           <p
             title={`/${hinted.name} ${hinted.hint ?? ''}`}
-            className="truncate px-1 text-small text-muted"
+            className="truncate px-1 text-small text-subtle"
           >
             <span className="font-mono">/{hinted.name}</span> <span>{hinted.hint}</span>
           </p>
