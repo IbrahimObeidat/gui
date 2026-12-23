@@ -17,6 +17,14 @@
   ${endIf}
 !macroend
 
+# Takes the unpacked files away once the window has closed. NSIS does that too, but only after it
+# has unloaded the plugin that draws the window, without waiting for that plugin's threads. Now and
+# then one is still in there, and the installer crashes and leaves all those files behind. Done
+# here, it gives them the time to end.
+Function .onGUIEnd
+  RMDir /r "$PLUGINSDIR\7z-out"
+FunctionEnd
+
 # Sets $0 to the file a shortcut opens, or to nothing if the shortcut isn't there. NSIS has no
 # instruction for that, so this asks Windows.
 !macro readShortcut SHORTCUT
