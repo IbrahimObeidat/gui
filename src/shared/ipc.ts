@@ -812,6 +812,8 @@ export interface GuiApi {
    * to a chat page that loads again after it crashed or froze (`ChatSnapshot.unsent`).
    */
   keepUnsent(part: UnsentPart, json: string): void
+  /** Where a file the user chose, dropped or pasted is on disk; empty when it isn't on disk. */
+  filePathOf(file: File): string
   /**
    * Starts a turn, or queues the message while the agent is busy (`meta.queue`). Resolves
    * false only when it wasn't accepted (e.g. empty, or no project). `followUp` is the id of

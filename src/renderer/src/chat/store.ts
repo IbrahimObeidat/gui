@@ -1,7 +1,8 @@
 import type { EditorState, Transaction } from 'prosemirror-state'
 import { create } from 'zustand'
-import { MAX_IMAGES } from '../../../shared/bounded'
+import { MAX_FILES, MAX_IMAGES } from '../../../shared/bounded'
 import { applyTurnUpdate, type ChatTurnUpdate } from '../../../shared/chat-transport'
+import { fileLink, folderPath } from '../../../shared/file-links'
 import { withoutMessageRefs, wordlessPrompt } from '../../../shared/image-refs'
 import {
   type ChatFloat,
@@ -18,6 +19,7 @@ import { gui } from '../lib/api'
 import {
   appendText,
   createDraft,
+  hasMessage,
   hasWords,
   insertPieces,
   type PieceKind,
@@ -28,7 +30,7 @@ import {
   serializeDraft,
   setText,
 } from './draft'
-import { type DraftImage, ImageError, imageFiles, prepareImage } from './images'
+import { type DraftImage, ImageError, isImageFile, prepareImage } from './images'
 import { applyInOrder, forgetSeen, type Move, markSeen, rowKeys, transition } from './transitions'
 
 interface ChatStore {
@@ -169,6 +171,8 @@ export function pieceAttached(kind: PieceKind, id: string): boolean {
       return useChat.getState().attachments.some((image) => image.id === id)
     case 'pick':
       return pickById(id) !== null
+    case 'file':
+      return true
   }
 }
 
@@ -349,8 +353,8 @@ function restoreUnsent({ draft, ...rest }: NonNullable<ChatSnapshot['unsent']>) 
   useChat.setState({ draft: createDraft(doc, pieceAttached) })
 }
 
-/** Whether the draft has anything to send besides its pieces. */
-export const draftHasWords = (draft: EditorState) => hasWords(draft.doc)
+/** Whether the draft has anything to send besides its images and picks. */
+export const draftHasWords = (draft: EditorState) => hasMessage(draft.doc)
 
 /** Follow up on an earlier turn: the composer shows it, and the next message takes it along. */
 export function setFollowUp(followUp: string | null) {
@@ -379,12 +383,41 @@ function attachImages(images: DraftImage[]) {
   focusComposer()
 }
 
-export async function attachFiles(files: Iterable<File>, canvas: boolean) {
-  const { images, rejected } = imageFiles(files)
+/**
+ * Files and folders as pieces at the caret, each path once. Returns what to say about one that
+ * couldn't go in: `problem`, or that it couldn't.
+ */
+function attachPaths(files: File[], folders?: Set<File>, problem?: string) {
+  const had = pieceIds(useChat.getState().draft.doc, 'file')
+  const paths = new Set(had)
+  let notice: string | null = null
+  for (const file of files) {
+    const found = gui.filePathOf(file)
+    const path = folders?.has(file) ? folderPath(found) : found
+    if (!found || !fileLink(path)) notice ??= problem ?? `Couldn’t attach ${file.name}.`
+    else if (paths.size < MAX_FILES || paths.has(path)) paths.add(path)
+    else notice = `Up to ${MAX_FILES} files or folders per message.`
+  }
+  const added = [...paths].slice(had.length)
+  if (added.length > 0) {
+    editDraft((draft) => insertPieces(draft, 'file', added))
+    focusComposer()
+  }
+  return notice
+}
+
+/** Images go along as images, everything else as a path; so does an image Gui can't read. */
+export async function attachFiles(files: File[], canvas: boolean, folders?: Set<File>) {
+  const isImage = (file: File) => isImageFile(file) && !folders?.has(file)
+  const images = files.filter(isImage)
+  const notice = attachPaths(
+    files.filter((file) => !isImage(file)),
+    folders,
+  )
   const { attachments, pendingImages } = useChat.getState()
   const room = Math.max(0, MAX_IMAGES - attachments.length - pendingImages)
   const accepted = images.slice(0, room)
-  setNotice(images.length > room ? `Up to ${MAX_IMAGES} images per message.` : (rejected ?? null))
+  setNotice(images.length > room ? `Up to ${MAX_IMAGES} images per message.` : notice)
   const settle = (change: number) =>
     useChat.setState(({ pendingImages }) => ({ pendingImages: pendingImages + change }))
   settle(accepted.length)
@@ -392,7 +425,12 @@ export async function attachFiles(files: Iterable<File>, canvas: boolean) {
     try {
       attachImages([await prepareImage(file, canvas)])
     } catch (error) {
-      setNotice(error instanceof ImageError ? error.message : `Couldn’t attach ${file.name}.`)
+      const problem = attachPaths(
+        [file],
+        undefined,
+        error instanceof ImageError ? error.message : undefined,
+      )
+      if (problem) setNotice(problem)
     } finally {
       settle(-1)
     }
@@ -432,7 +470,8 @@ export function removeAttachments(ids: string[]) {
 
 /** An image main prepared for the draft, such as a screenshot of the preview. */
 function attachFromMain(image: ImageAttachment) {
-  if (useChat.getState().attachments.length >= MAX_IMAGES) {
+  const { attachments, pendingImages } = useChat.getState()
+  if (attachments.length + pendingImages >= MAX_IMAGES) {
     setNotice(`Up to ${MAX_IMAGES} images per message.`)
     return
   }

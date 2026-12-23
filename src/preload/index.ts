@@ -1,4 +1,4 @@
-import { contextBridge, type IpcRendererEvent, ipcRenderer } from 'electron'
+import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from 'electron'
 import { DEVICE_PORT } from '../shared/device'
 import { Events, type GuiApi, Invoke, Send, SHEET_STILLS_PORT } from '../shared/ipc'
 import {
@@ -201,6 +201,7 @@ const api: GuiApi = {
   holdChat: send(Send.holdChat),
   chatDrafted: send(Send.chatDrafted),
   keepUnsent: send(Send.keepUnsent),
+  filePathOf: (file) => webUtils.getPathForFile(file),
   send: (text, images, recordings, followUp, steer) =>
     legacyInvoke(Invoke.send, text, images, recordings, followUp, steer),
   cancel: send(Send.cancel),

@@ -137,9 +137,11 @@ Drag the panel to the left or right edge of the window, or press ⇧⌘D, to sho
 - Click the model button (or press ⇧⌘M) to search models and set effort levels.
 - Type `/` at the start of a message to use your agent's slash commands and skills.
 
-### Reference images
+### Images and files
 
 Paste an image or drop it anywhere on the chat to use it as a reference (`"make the header look like this"`). Images sit inline in your message where your cursor was. Backspace takes an image out of the text while keeping it attached; click **×** in the attachment row to remove it completely.
+
+Any other file or folder goes along the same way: paste it, drop it, or choose files with the paperclip. It sits in your message by name, and the agent gets its path. Backspace removes it.
 
 ### Undo and redo
 

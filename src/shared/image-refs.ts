@@ -1,3 +1,5 @@
+import { FILE_LINK } from './file-links'
+
 /**
  * How a sent message names its Nth image: the composer writes each image piece this way,
  * numbered in the order the message names them, and main labels the images to match.
@@ -24,8 +26,10 @@ export function withoutMessageRefs(text: string, counts: { images?: number; pick
   if (images < 1 && picks < 1) return text.trim()
   return text
     .replace(
-      /([ \t]*)\[(Image|Selection) (\d+)\]([ \t]*)/g,
-      (ref, before: string, kind: string, digits: string, after: string, at: number) => {
+      new RegExp(`${FILE_LINK}|([ \\t]*)\\[(Image|Selection) (\\d+)\\]([ \\t]*)`, 'g'),
+      (ref, _name, path, before: string, kind: string, digits, after: string, at: number) => {
+        // A file's path stays whole, whatever it's called.
+        if (path) return ref
         const limit = kind === 'Image' ? images : picks
         if (Number(digits) < 1 || Number(digits) > limit) return ref
         const startsLine = at === 0 || text[at - 1] === '\n'
@@ -52,7 +56,7 @@ export function withoutImageRefs(text: string, count: number) {
  */
 export const pickRef = (n: number) => `[Selection ${n}]`
 
-const REFS = /\[(Image|Selection) (\d+)\]/g
+const REFS = new RegExp(`${FILE_LINK}|\\[(Image|Selection) (\\d+)\\]`, 'g')
 
 /** A label in a sent message: the Nth image or pick. */
 export interface MessageRef {
@@ -60,13 +64,21 @@ export interface MessageRef {
   n: number
 }
 
-/** A sent message as text and labels, to show each label as what it names. */
-export function messageRefParts(text: string): (string | MessageRef)[] {
-  const parts: (string | MessageRef)[] = []
+/** A file or folder linked in a sent message (file-links.ts). */
+export interface FileRef {
+  kind: 'file'
+  path: string
+}
+
+/** A sent message as text, labels and files, to show each as what it names. */
+export function messageRefParts(text: string): (string | MessageRef | FileRef)[] {
+  const parts: (string | MessageRef | FileRef)[] = []
   let cursor = 0
   for (const match of text.matchAll(REFS)) {
     if (match.index > cursor) parts.push(text.slice(cursor, match.index))
-    parts.push({ kind: match[1] === 'Image' ? 'image' : 'pick', n: Number(match[2]) })
+    const [, , path, label, digits] = match
+    if (path) parts.push({ kind: 'file', path })
+    else parts.push({ kind: label === 'Image' ? 'image' : 'pick', n: Number(digits) })
     cursor = match.index + match[0].length
   }
   if (cursor < text.length) parts.push(text.slice(cursor))
