@@ -11,18 +11,18 @@ Gui is a Mac, Windows, and Linux app for designing real interfaces with the codi
 
 ## Quick start
 
-1. Install Gui below and sign in with a free Gui account.
+1. Install Gui below and open it. A free Gui account is optional; you only need one to connect GitHub.
 2. Connect a coding agent on the start screen. Claude Code and Codex can be installed and signed in right inside Gui.
 3. Click **Open project…** (⌘O) and approve the dev server command, or click **New canvas** (⌥⌘N) to design from scratch without a project folder.
 4. Press ⌘D, click an element or drag around an area, and say what should change. Your agent edits your code and the preview updates live.
 
 ## Install
 
-- **macOS** (Apple silicon, macOS 13+): download from [usegui.com/download](https://usegui.com/download) or run `brew install --cask brijr/gui/gui`
+- **macOS** (Apple silicon or Intel, macOS 13+): download from [usegui.com/download](https://usegui.com/download) or run `brew install --cask brijr/gui/gui`
 - **Windows** (10/11, x64): download [Gui-x64-setup.exe](https://usegui.com/download/Gui-x64-setup.exe) (installs per-user with no admin prompt)
 - **Linux** (x64 and arm64): run `curl -fsSL https://usegui.com/install.sh | sh` for the AppImage and launcher entry, or grab the `.deb` from [usegui.com/download/linux](https://usegui.com/download/linux)
 
-Official builds update themselves automatically. iPhone and Expo previews and voice features are macOS-only.
+Official builds update themselves automatically. iPhone and Expo previews need Apple silicon (macOS 14+); voice features need macOS 26+.
 
 ## What it does
 
@@ -61,7 +61,7 @@ Source builds do not ask for a Gui account, do not auto-update, and never send c
 
 You need [Bun](https://bun.sh) 1.4+, git, and at least one supported agent:
 
-- **macOS:** macOS 13+ (Apple silicon) and Xcode Command Line Tools. Packaging needs Xcode 26+; iPhone and Expo previews need macOS 14+, Xcode, and an iOS Simulator runtime.
+- **macOS:** macOS 13+ (Apple silicon or Intel) and Xcode Command Line Tools. Packaging needs Xcode 26+; iPhone and Expo previews need Apple silicon, macOS 14+, Xcode, and an iOS Simulator runtime.
 - **Windows:** Windows 10/11 (x64). `node-pty` uses a bundled prebuild.
 - **Linux:** a C++ toolchain (`gcc`, `g++`, `make`, `python3`) to build `node-pty`. On Linux, `bun run dev` and `bun run build` log `build-native: no swiftc here; narrated recordings won't be transcribed.` (expected).
 
