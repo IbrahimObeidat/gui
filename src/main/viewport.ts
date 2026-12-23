@@ -282,8 +282,10 @@ export class ViewportEmulation {
    */
   private lost = 0
   private sent = 0
-  /** Callers of `applied` waiting for the page to have the emulation they asked for. */
+  /** Callers of `apply` waiting for the page to have the emulation they asked for. */
   private waiters: (() => void)[] = []
+  /** Bumped each time a flush fails, so `apply` breaks out instead of retrying forever. */
+  private failed = 0
 
   constructor(private readonly inspector: Inspector) {
     // Closing the session (the user opening the preview's DevTools can) drops the emulation.
@@ -317,16 +319,18 @@ export class ViewportEmulation {
   }
 
   /**
-   * Sets the emulation and resolves once the page has it, so the caller can move the view's
-   * bounds in step with the scale the page is drawn at. While waiting, a newer `applied` (or
-   * `set`) wins and the wait carries on until the page has that.
+   * Sets the emulation and resolves once the page has it (or the attempt fails), so the caller
+   * can move the view's bounds in step with the scale the page is drawn at. While waiting, a
+   * newer `apply` (or `set`) wins and the wait carries on until the page has that.
    */
   async apply(emulation: Emulation | null): Promise<void> {
     this.wanted = emulation
+    const failures = this.failed
     this.flush()
-    while (!this.disposed && !same(this.wanted, this.applied)) {
+    while (!this.disposed && (this.doubtful || !same(this.wanted, this.applied))) {
+      if (!this.applying && this.failed !== failures) break
       await new Promise<void>((resolve) => this.waiters.push(resolve))
-      this.flush()
+      if (this.failed === failures) this.flush()
     }
   }
 
@@ -361,7 +365,10 @@ export class ViewportEmulation {
         while (!this.disposed && (this.doubtful || !same(this.wanted, this.applied)))
           await this.send(this.wanted)
       })
-      .catch((error: unknown) => console.error('[gui] viewport emulation failed', error))
+      .catch((error: unknown) => {
+        this.failed++
+        console.error('[gui] viewport emulation failed', error)
+      })
       .finally(() => {
         this.applying = false
         this.wake()

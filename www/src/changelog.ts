@@ -11,6 +11,23 @@ export interface Release {
 
 export const releases: Release[] = [
   {
+    version: '0.1.0-alpha.48',
+    date: '2026-12-22',
+    changes: [
+      'You can use Gui without an account: choose Continue without signing in on the start screen. You only need an account to connect GitHub, and you can sign in later in Settings → Account.',
+      'Attach any file or folder to a chat message: paste it, drop it on the chat, or pick files with the paperclip. Each one shows once in your message, by name, and the agent gets its path.',
+      'Gui now runs on Intel Macs with macOS 13 or later. iPhone previews still need Apple silicon.',
+    ],
+  },
+  {
+    version: '0.1.0-alpha.47',
+    date: '2026-12-22',
+    changes: [
+      'On Windows, closing Gui with an update waiting now shows the update’s progress. Before, Gui was gone for a while without a word, and a shortcut opened in that time could be deleted. This update brings a lost Start menu shortcut back.',
+      'Signing in works on networks that need a proxy, and on computers with a company’s own certificate. When Gui can’t reach its account service, it says why, instead of “fetch failed”.',
+    ],
+  },
+  {
     version: '0.1.0-alpha.46',
     date: '2026-12-22',
     changes: [

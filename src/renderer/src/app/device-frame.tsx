@@ -68,7 +68,8 @@ export function DeviceFrame({
           left: caption.x,
           top: caption.y,
           height: caption.height,
-          width: caption.width,
+          // Keep `minWidth` when unclipped so a trailing control (e.g. phone Home) never clips.
+          ...(label ? { width: caption.width } : { minWidth: trailing ? rect.width : undefined }),
         }}
       >
         <span>

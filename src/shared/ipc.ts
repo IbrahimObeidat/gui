@@ -5,6 +5,7 @@ import type { DevicePoint, DeviceRect } from './coords'
 import type { DeviceInput, PreviewTarget } from './device'
 import type { FindCommand, FindResult } from './find'
 import type { GitHubState } from './github'
+import type { PreviewPan } from './preview-view'
 import type { GuiSound } from './sounds'
 import type { SymbolImages } from './symbols'
 import type { TooltipRequest } from './tooltip'
@@ -48,6 +49,7 @@ import type {
   UnsentPart,
   VariationAction,
   Viewport,
+  ViewportFrame,
   WhileWorking,
   WindowState,
 } from './types'
@@ -69,6 +71,7 @@ export const Invoke = {
   accountProfile: 'account:profile',
   accountSignIn: 'account:sign-in',
   accountCancel: 'account:cancel',
+  accountSkip: 'account:skip',
   accountSignOut: 'account:sign-out',
   accountUpdates: 'account:updates',
   githubState: 'github:state',
@@ -153,7 +156,9 @@ export const Send = {
   zoomPreview: 'preview:zoom',
   /** The pick overlay's ⌃/⌘ + wheel at a point over the page: zooms the preview's camera there */
   zoomPreviewAt: 'preview:zoom-at',
-  /** Fits the preview's camera to its viewport (the toolbar's percent button) */
+  /** Middle-button drag over the pick overlay: pans the preview's camera */
+  panPreview: 'preview:pan',
+  /** Fits the preview's camera to its viewport (the address bar's percent pill) */
   fitPreview: 'preview:fit',
   setPreviewTarget: 'preview:target',
   watchDevice: 'device:watch',
@@ -326,6 +331,8 @@ export const Events = {
   /** Whether anyone can see the chat page (true) or it's out of sight (false) */
   chatSeen: 'chat:seen',
   morph: 'layout:morph',
+  /** Live device-frame geometry while panning or zooming the preview camera (`ViewportFrame`) */
+  previewFrame: 'preview:frame',
   /** The chat sidebar mid-slide (`SidebarSlide`) */
   sidebarSlide: 'layout:sidebar-slide',
   /** Main's motion needs the page's frames (true) or is done with them (false) */
@@ -445,7 +452,7 @@ export interface GuiApi {
    * picks, then opens it. Rejects with a message to show; resolves if they cancel the picker.
    */
   cloneProject(repo: string): Promise<void>
-  /** Whether Gui needs an account and has one, read without the network. */
+  /** Whether Gui asks for an account and has one, read without the network. */
   getAccount(): Promise<AccountState>
   onAccount(cb: (state: AccountState) => void): Unsubscribe
   /** The signed-in account from the service; null when signed out. */
@@ -457,6 +464,8 @@ export interface GuiApi {
    */
   accountSignIn(): Promise<void>
   cancelAccountSignIn(): Promise<void>
+  /** Gui opens without an account, now and from then on. Ends a sign-in under way. */
+  continueWithoutAccount(): Promise<void>
   signOutAccount(): Promise<void>
   setAccountUpdates(updates: boolean): Promise<void>
   /** True bypasses the short-lived listing cache for an explicit refresh. */
@@ -620,10 +629,14 @@ export interface GuiApi {
   addViewportPreset(name: string, width: number, height: number): void
   /** Zooms the viewport shown in (`step` 1), out (-1), or to 100% (0), like the View menu */
   zoomPreview(step: 1 | -1 | 0): void
-  /** Fits the viewport shown in the canvas again (the toolbar's percent button) */
+  /** Fits the viewport shown in the canvas again (the address bar's percent pill) */
   fitPreview(): void
   /** ⌃/⌘ + wheel over the pick overlay at `at` (its own pixels): zooms the preview there */
   zoomPreviewAt(at: Point, deltaY: number, ctrlKey: boolean, metaKey: boolean): void
+  /** Middle-button drag over the pick overlay: pans the preview's camera */
+  panPreview(pan: PreviewPan): void
+  /** Live device-frame geometry during preview camera pans and zooms, without full state patches */
+  onPreviewFrame(cb: (frame: ViewportFrame) => void): Unsubscribe
   /**
    * Shows the project's page in the web preview or on a phone (`PreviewState.devices`), and
    * keeps it for the project. The phone already chosen, once it failed, is tried again.
@@ -820,6 +833,8 @@ export interface GuiApi {
    * to a chat page that loads again after it crashed or froze (`ChatSnapshot.unsent`).
    */
   keepUnsent(part: UnsentPart, json: string): void
+  /** Where a file the user chose, dropped or pasted is on disk; empty when it isn't on disk. */
+  filePathOf(file: File): string
   /**
    * Starts a turn, or queues the message while the agent is busy (`meta.queue`). Resolves
    * false only when it wasn't accepted (e.g. empty, or no project). `followUp` is the id of

@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { ipcRenderer } from 'electron'
+import { ipcRenderer, webFrame } from 'electron'
 import { IS_MAC } from '../shared/platform'
 import { PreviewGuides } from '../shared/preview-guides'
 import { MAX_PREVIEW_TEXT, PreviewText } from '../shared/preview-text'
@@ -223,9 +223,10 @@ function onLeave() {
 }
 
 // The preview's camera (main/viewport.ts): Ctrl/⌘ + wheel, or a trackpad pinch (which arrives
-// as ⌃-wheel), zooms around the pointer, and the middle button drags the page around. Heard on
-// the window before the page's own scripts run, so the app can't stop them, and the page gets
-// neither the zoom wheel nor the middle-button press. Same gestures as the design board.
+// as ⌃-wheel), zooms around the pointer, and the middle button drags the page around. The page
+// gets first shot at both (so a map, 3D view or canvas inside the app keeps its own zoom and
+// middle-drag): Gui only takes the gesture if the event bubbles to the window unprevented.
+// Same gestures as the design board.
 
 /** A wheel's delta in pixels, whatever unit the device reports it in. */
 function wheelPixels(event: WheelEvent) {
@@ -233,12 +234,52 @@ function wheelPixels(event: WheelEvent) {
   return event.deltaY * unit
 }
 
-window.addEventListener(
+/**
+ * Runs `handle` in the window's bubble phase, strictly after every listener the page itself
+ * attached — including bubble listeners on `window`, which register after this preload runs.
+ *
+ * A non-passive capture listener keeps Chromium's event cancelable, then appends a one-shot
+ * bubble listener on `window` behind the page's own `window` bubble listeners for that
+ * dispatch. If any page listener calls `preventDefault()` or stops propagation, Gui leaves
+ * the gesture to the page.
+ */
+function afterPage<K extends keyof WindowEventMap>(
+  type: K,
+  match: (event: WindowEventMap[K]) => boolean,
+  handle: (event: WindowEventMap[K]) => void,
+) {
+  window.addEventListener(
+    type,
+    (event) => {
+      if (!event.isTrusted || !match(event)) return
+      let timer = 0
+      const cleanup = () => {
+        window.removeEventListener(type, onBubble, false)
+        if (timer) {
+          window.clearTimeout(timer)
+          timer = 0
+        }
+      }
+      const onBubble = (bubbled: WindowEventMap[K]) => {
+        if (bubbled !== event) return
+        cleanup()
+        if (bubbled.defaultPrevented) return
+        handle(bubbled)
+      }
+      window.addEventListener(type, onBubble, { capture: false, passive: false })
+      // Clean up after dispatch if a page listener stops propagation before `window` bubble.
+      // Must be a macrotask: for trusted events, Chromium drains microtasks between listeners.
+      timer = window.setTimeout(cleanup, 0)
+    },
+    { capture: true, passive: false },
+  )
+}
+
+afterPage(
   'wheel',
+  (event) => event.ctrlKey || event.metaKey,
   (event) => {
-    if (!event.isTrusted || !(event.ctrlKey || event.metaKey)) return
     event.preventDefault()
-    event.stopImmediatePropagation()
     const deltaY = wheelPixels(event)
     if (!Number.isFinite(deltaY) || deltaY === 0) return
     const wheel: PreviewWheel = {
@@ -250,42 +291,66 @@ window.addEventListener(
     }
     ipcRenderer.send(PreviewView.wheel, wheel)
   },
-  { capture: true, passive: false },
 )
 
-/** The grabbing cursor while the middle button drags: Gui's own style, out of the app's way. */
-let panCursor: HTMLStyleElement | null = null
-function showPanCursor(on: boolean) {
-  if (on && !panCursor) {
-    panCursor = document.createElement('style')
-    panCursor.setAttribute('data-gui-pan', '')
-    panCursor.textContent = '* { cursor: grabbing !important; }'
-    document.documentElement.append(panCursor)
-  } else if (!on && panCursor) {
-    panCursor.remove()
-    panCursor = null
-  }
+// Grabbing cursor applied via `webFrame.insertCSS` while actively dragging (author origin so
+// `removeInsertedCSS` removes it cleanly; no DOM node is injected into the page).
+const PAN_CURSOR_CSS =
+  'html::after { content: ""; position: fixed; inset: 0; z-index: 2147483647; cursor: grabbing !important; }'
+let panCursorKey: string | null = null
+function showPanCursor() {
+  if (!panCursorKey) panCursorKey = webFrame.insertCSS(PAN_CURSOR_CSS, { cssOrigin: 'author' })
+}
+function clearPanCursor() {
+  if (!panCursorKey) return
+  webFrame.removeInsertedCSS(panCursorKey)
+  panCursorKey = null
 }
 
 let panning: { x: number; y: number } | null = null
+let middlePointerId: number | null = null
 function endPan() {
+  clearPanCursor()
+  middlePointerId = null
   if (!panning) return
   panning = null
-  showPanCursor(false)
   ipcRenderer.send(PreviewView.pan, { phase: 'end', dx: 0, dy: 0 } satisfies PreviewPan)
 }
+function clearMiddlePointer(event: PointerEvent) {
+  if (event.pointerId === middlePointerId) middlePointerId = null
+}
 
+// Libraries like three.js OrbitControls take the middle button in `pointerdown` via
+// `setPointerCapture` without calling `preventDefault()`. Track its pointer id so the
+// following `mousedown` leaves the drag to the page when an element captured it.
 window.addEventListener(
-  'mousedown',
+  'pointerdown',
   (event) => {
-    if (!event.isTrusted || event.button !== 1 || panning) return
+    if (event.isTrusted && event.button === 1) middlePointerId = event.pointerId
+  },
+  { capture: true, passive: true },
+)
+window.addEventListener('pointerup', clearMiddlePointer, { capture: true, passive: true })
+window.addEventListener('pointercancel', clearMiddlePointer, { capture: true, passive: true })
+
+afterPage(
+  'mousedown',
+  (event) => event.button === 1 && !panning,
+  (event) => {
+    if (panning) return
+    const pointerId = middlePointerId
+    middlePointerId = null
+    if (
+      pointerId !== null &&
+      event
+        .composedPath()
+        .some((node) => node instanceof Element && node.hasPointerCapture(pointerId))
+    )
+      return
     event.preventDefault()
-    event.stopImmediatePropagation()
     panning = { x: event.screenX, y: event.screenY }
-    showPanCursor(true)
     ipcRenderer.send(PreviewView.pan, { phase: 'start', dx: 0, dy: 0 } satisfies PreviewPan)
   },
-  true,
 )
 
 window.addEventListener(
@@ -302,6 +367,7 @@ window.addEventListener(
     const dx = event.screenX - panning.x
     const dy = event.screenY - panning.y
     if (dx === 0 && dy === 0) return
+    showPanCursor()
     panning = { x: event.screenX, y: event.screenY }
     ipcRenderer.send(PreviewView.pan, { phase: 'move', dx, dy } satisfies PreviewPan)
   },
@@ -319,15 +385,14 @@ window.addEventListener(
   true,
 )
 
-// A middle click on a link would open it in a new tab: the button belongs to panning here.
-window.addEventListener(
+// A middle click on a link would open it in a new tab: let the page handle `auxclick` first,
+// then cancel the default action if it didn't.
+afterPage(
   'auxclick',
+  (event) => event.button === 1,
   (event) => {
-    if (event.button !== 1) return
     event.preventDefault()
-    event.stopImmediatePropagation()
   },
-  true,
 )
 
 // The window or the page going away mid-drag ends it.

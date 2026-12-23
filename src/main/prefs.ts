@@ -99,6 +99,8 @@ export interface Prefs {
   idleQuitFor: string | null
   /** The user said Not Now to moving Gui to the Applications folder (move-to-applications.ts) */
   moveDeclined: boolean
+  /** The user continued without a Gui account, so the start screen doesn't ask for one (account.ts) */
+  withoutAccount: boolean
 }
 
 const DEFAULTS: Prefs = {
@@ -134,6 +136,7 @@ const DEFAULTS: Prefs = {
   soundEffects: true,
   idleQuitFor: null,
   moveDeclined: false,
+  withoutAccount: false,
 }
 /** More guides than anyone draws; keeps a damaged file from making thousands of views. */
 export const MAX_GUIDES = 50
@@ -327,6 +330,7 @@ export function getPrefs(): Prefs {
         typeof parsed.soundEffects === 'boolean' ? parsed.soundEffects : DEFAULTS.soundEffects,
       idleQuitFor: typeof parsed.idleQuitFor === 'string' ? parsed.idleQuitFor : null,
       moveDeclined: parsed.moveDeclined === true,
+      withoutAccount: parsed.withoutAccount === true,
     }
   } catch (error) {
     // A damaged file would otherwise be replaced by defaults on the next save, losing (among

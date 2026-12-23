@@ -1,4 +1,4 @@
-import { contextBridge, type IpcRendererEvent, ipcRenderer } from 'electron'
+import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from 'electron'
 import { DEVICE_PORT } from '../shared/device'
 import { Events, type GuiApi, Invoke, Send, SHEET_STILLS_PORT } from '../shared/ipc'
 import {
@@ -52,6 +52,7 @@ const api: GuiApi = {
   getAccountProfile: () => request(Invoke.accountProfile),
   accountSignIn: () => request(Invoke.accountSignIn),
   cancelAccountSignIn: () => request(Invoke.accountCancel),
+  continueWithoutAccount: () => request(Invoke.accountSkip),
   signOutAccount: () => request(Invoke.accountSignOut),
   setAccountUpdates: (updates) => request(Invoke.accountUpdates, updates),
   getGitHub: (refresh) =>
@@ -129,6 +130,8 @@ const api: GuiApi = {
   zoomPreview: send(Send.zoomPreview),
   fitPreview: send(Send.fitPreview),
   zoomPreviewAt: send(Send.zoomPreviewAt),
+  panPreview: send(Send.panPreview),
+  onPreviewFrame: (cb) => subscribe(Events.previewFrame, cb),
   setPreviewTarget: send(Send.setPreviewTarget),
   watchDevice: send(Send.watchDevice),
   deviceInput: send(Send.deviceInput),
@@ -203,6 +206,7 @@ const api: GuiApi = {
   holdChat: send(Send.holdChat),
   chatDrafted: send(Send.chatDrafted),
   keepUnsent: send(Send.keepUnsent),
+  filePathOf: (file) => webUtils.getPathForFile(file),
   send: (text, images, recordings, followUp, steer) =>
     legacyInvoke(Invoke.send, text, images, recordings, followUp, steer),
   cancel: send(Send.cancel),

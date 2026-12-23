@@ -329,7 +329,7 @@ const canonical = (path: string) => realpath(path).catch(() => path)
  * opens again in another tab, so a monorepo can run two of its apps side by side.
  */
 async function openProjectIn(target: ProjectWindow | undefined, root: string, into?: ProjectTab) {
-  // Gui needs an account first: the start screen asks for it, and the folder opens after.
+  // The start screen asks for an account first, and the folder opens after.
   if (mustSignIn()) {
     waitingForAccount.push({ target, root })
     const tab = tabToOpenIn(target, into)
@@ -443,10 +443,10 @@ const outsideOpener: OutsideOpener = {
     }),
 }
 
-/** Folders asked for while signed out, in order. */
+/** Folders asked for while the start screen asks for an account, in order. */
 const waitingForAccount: { target: ProjectWindow | undefined; root: string }[] = []
 
-/** Tells Gui's own pages, and opens what waited for an account once there is one. */
+/** Tells Gui's own pages, and opens what waited once Gui has an account or goes without. */
 function onAccountChange() {
   const state = accountState()
   for (const win of BrowserWindow.getAllWindows())
@@ -1521,6 +1521,15 @@ function registerIpc() {
   on(Send.zoomPreview, (tab, step) => {
     if (step === 1 || step === -1 || step === 0) tab.zoom(step)
   })
+  const isPreviewPan = (value: unknown): value is PreviewPan => {
+    if (!value || typeof value !== 'object') return false
+    const pan = value as Record<string, unknown>
+    return (
+      (pan.phase === 'start' || pan.phase === 'move' || pan.phase === 'end') &&
+      isNumber(pan.dx) &&
+      isNumber(pan.dy)
+    )
+  }
   on(Send.fitPreview, (tab) => tab.fitPreview())
   on(Send.zoomPreviewAt, (tab, at, deltaY, ctrlKey, metaKey) => {
     if (
@@ -1530,6 +1539,9 @@ function registerIpc() {
       typeof metaKey === 'boolean'
     )
       tab.previewZoomAt(at, deltaY, ctrlKey, metaKey)
+  })
+  on(Send.panPreview, (tab, pan) => {
+    if (isPreviewPan(pan)) tab.previewPan(pan)
   })
   onWindow(Send.setPreviewTarget, (win, target) => {
     if (isPreviewTarget(target)) win.activeTab.setPreviewTarget(target)
@@ -1660,15 +1672,6 @@ function registerIpc() {
       isNumber(wheel.y) &&
       typeof wheel.ctrlKey === 'boolean' &&
       typeof wheel.metaKey === 'boolean'
-    )
-  }
-  const isPreviewPan = (value: unknown): value is PreviewPan => {
-    if (!value || typeof value !== 'object') return false
-    const pan = value as Record<string, unknown>
-    return (
-      (pan.phase === 'start' || pan.phase === 'move' || pan.phase === 'end') &&
-      isNumber(pan.dx) &&
-      isNumber(pan.dy)
     )
   }
   ipcMain.on(PreviewView.wheel, (event, wheel: unknown) => {

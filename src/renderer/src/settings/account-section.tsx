@@ -77,9 +77,9 @@ type Profile =
 
 /**
  * Who's signed in, the product-update emails, and signing out, after which the start screen
- * asks to sign in again: one block of rows without a heading, the account's row naming it.
- * Loading, signed out, waiting for the browser and a failure are that row with other words.
- * Signed out, it signs in from here too.
+ * asks again (unless the user continued without an account): one block of rows without a
+ * heading, the account's row naming it. Loading, signed out, waiting for the browser and a
+ * failure are that row with other words. Signed out, it signs in from here too.
  */
 function AccountDetails() {
   const state = useAccount()

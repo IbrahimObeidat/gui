@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { offersAuto } from '../../../shared/auto-answer'
+import { fileName, withFileNames } from '../../../shared/file-links'
 import { imageRef, messageRefParts, pickRef } from '../../../shared/image-refs'
 import { replyText } from '../../../shared/reply-text'
 import {
@@ -62,7 +63,7 @@ import { shortName } from './images'
 import { Markdown } from './markdown'
 import { fileNames, permissionQuestion } from './permission-labels'
 import { pickLabel, pickName } from './picks'
-import { IMAGE_PIECE, PICK_NUMBER, PICK_PIECE, PIECE } from './prompt-editor'
+import { FILE_PIECE, FileIcon, IMAGE_PIECE, PICK_NUMBER, PICK_PIECE, PIECE } from './prompt-editor'
 import { RecordingClip } from './recording-clip'
 import { focusComposer, setFollowUp, useChat, waitingCard } from './store'
 import { isNewRow, markSeen } from './transitions'
@@ -329,7 +330,8 @@ type SteerItem = Extract<TurnItem, { kind: 'steer' }>
 
 /**
  * A sent (or queued) message, each label in it shown as what it names: an image as that
- * image, a pick as its marker (its number, as the page showed it, and its name).
+ * image, a pick as its marker (its number, as the page showed it, and its name), a file or
+ * folder as its icon and name.
  */
 export function PromptText({
   text,
@@ -340,13 +342,22 @@ export function PromptText({
   images?: Turn['attachments']
   picks?: Picked[]
 }) {
-  if (!images?.length && !picks?.length) return text
   const nodes: ReactNode[] = []
   let at = 0
   for (const part of messageRefParts(text)) {
     if (typeof part === 'string') {
       nodes.push(part)
       at += part.length
+      continue
+    }
+    if (part.kind === 'file') {
+      nodes.push(
+        <span key={at} title={part.path} data-file-ref="" className={cn(PIECE, FILE_PIECE)}>
+          <FileIcon path={part.path} />
+          <span className="truncate">{shortName(fileName(part.path))}</span>
+        </span>,
+      )
+      at += part.path.length
       continue
     }
     const label = part.kind === 'image' ? imageRef(part.n) : pickRef(part.n)
@@ -446,10 +457,10 @@ function MessageBody({
       {turn.followUp && (
         <p
           className="flex max-w-7/8 min-w-0 items-center gap-1.5 text-caption text-subtle"
-          title={turn.followUp.prompt}
+          title={withFileNames(turn.followUp.prompt)}
         >
           <Reply className="size-3 shrink-0" aria-hidden="true" />
-          <span className="truncate">Following up on “{turn.followUp.prompt}”</span>
+          <span className="truncate">Following up on “{withFileNames(turn.followUp.prompt)}”</span>
         </p>
       )}
       {turn.textEdit && <TextEdited edit={turn.textEdit} />}

@@ -1,4 +1,4 @@
-﻿import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
@@ -959,7 +959,7 @@ test('⌘1 to ⌘8 show a tab by its place and ⌘9 the last, from any page; ⌃
   expect(await keysTaken(session.chrome, pressed), 'the terminal').toEqual(inTerminal)
 })
 
-test('the preview camera zooms with the menu and toolbar, from 5% to 200%, per viewport', async ({
+test('the preview camera zooms with the menu and quiet address-bar pill, from 5% to 200%, per viewport', async ({
   launch,
 }) => {
   // These assertions compare settled geometry; animated handoffs have separate motion specs.
@@ -982,12 +982,16 @@ test('the preview camera zooms with the menu and toolbar, from 5% to 200%, per v
   expect(fit).toBeLessThan(1)
   const banner = session.chrome.getByRole('banner')
   const percent = banner.getByRole('button', { name: /^Zoom \d+%, zoom to fit$/ })
-  await expect(percent).toHaveText(`${Math.round(fit * 100)}%`)
+  // At fit, the toolbar stays calm: no permanent zoom buttons, and the address-bar pill is hidden.
+  await expect(percent).toBeHidden()
+  await expect(banner.getByRole('button', { name: 'Zoom in' })).toHaveCount(0)
+  await expect(banner.getByRole('button', { name: 'Zoom out' })).toHaveCount(0)
 
   // Zoom Out: each step is 1/1.25, down to 5%, and no further. The page keeps its CSS size.
   await clickMenu(session, 'Zoom Out')
   const out1 = fit / ZOOM_STEP
   await zoomIs(session, out1, `the frame at ${out1}`)
+  await expect(percent).toHaveText(`${Math.round(out1 * 100)}%`)
   await expect.poll(() => session.app.evaluate(pageSize)).toEqual(laptop)
   await expect(frameLabel(session)).toHaveText(`Laptop · 1440 × 900 · ${Math.floor(out1 * 100)}%`)
   const small = await session.app.evaluate(views)
@@ -1012,33 +1016,38 @@ test('the preview camera zooms with the menu and toolbar, from 5% to 200%, per v
   const large = await session.app.evaluate(views)
   expect(large?.preview.width).toBe(Math.round(laptop.width * ZOOM_MAX))
   await expect(frameLabel(session)).toHaveText('Laptop · 1440 × 900 · 200%')
+  await expect(percent).toHaveText('200%')
   await session.shot('zoomed-frame-in')
 
   // Actual Size is 100%, centered: the frame is drawn at its CSS size.
   await clickMenu(session, 'Actual Size')
   await zoomIs(session, 1, 'the frame at 100%')
   await expect(frameLabel(session)).toHaveText('Laptop · 1440 × 900 · 100%')
+  await expect(percent).toHaveText('100%')
 
-  // The toolbar's percent button fits it again.
+  // Clicking the address-bar zoom pill fits it again and hides the pill.
   await percent.click()
-  await zoomIs(session, fit, 'the frame fitting after the fit button')
-  await expect(percent).toHaveText(`${Math.round(fit * 100)}%`)
+  await zoomIs(session, fit, 'the frame fitting after the fit pill')
+  await expect(percent).toBeHidden()
   await clickMenu(session, 'Zoom Out')
   const remembered = fit / ZOOM_STEP
   await zoomIs(session, remembered, 'the laptop zoomed out')
 
-  // Desktop: the same camera. 100% fills the canvas; zooming in magnifies the page at the
-  // canvas's layout width, and the toolbar says how much. Its percent button fits (100%).
+  // Desktop: the same camera. 100% fills the canvas with the pill hidden; zooming in magnifies
+  // the page at the canvas's layout width, and the address bar's pill says how much.
   await clickMenu(session, 'Desktop Viewport')
   const before = await waitFor(async () => {
     const layout = await session.app.evaluate(views)
     const page = await session.app.evaluate(pageSize)
-    return layout && page && Math.abs(page.width - layout.preview.width) <= 1
+    return layout &&
+      page &&
+      layout.preview.width === layout.content.width &&
+      Math.abs(page.width - layout.preview.width) <= 1
       ? { layout, page }
       : null
   }, 'the desktop at 100%')
   await zoomIs(session, 1, 'the desktop at 100%')
-  await expect(percent).toHaveText('100%')
+  await expect(percent).toBeHidden()
   for (let i = 0; i < 2; i++) await clickMenu(session, 'Zoom In')
   const zoom = ZOOM_STEP * ZOOM_STEP
   await zoomIs(session, zoom, `the page at ${zoom}`)
@@ -1064,10 +1073,10 @@ test('the preview camera zooms with the menu and toolbar, from 5% to 200%, per v
   await clickMenu(session, 'Desktop Viewport')
   await zoomIs(session, zoom, 'the desktop as it was')
 
-  // The percent button fits Desktop back to 100%; Zoom Out steps below it.
+  // Clicking the address-bar pill fits Desktop back to 100% and hides it; Zoom Out steps below.
   await percent.click()
   await zoomIs(session, 1, 'the page at 100%')
-  await expect(percent).toHaveText('100%')
+  await expect(percent).toBeHidden()
   await waitFor(async () => {
     const layout = await session.app.evaluate(views)
     const page = await session.app.evaluate(pageSize)
@@ -1147,16 +1156,91 @@ test('at any zoom a pick finds the element, and the agent sees the page at its C
   expect(shot.height).toBe(Math.round(page.height * fitted * dpr))
   await zoomIs(session, zoom, 'the zoom kept after the screenshot')
 
-  // A zoomed-out device frame: the pick lands on the button where it's drawn.
+  // Middle-button drag through Design mode's pick overlay pans the zoomed preview without
+  // leaving picking or injecting anything into the page's DOM.
+  const beforePan = await session.app.evaluate(views)
+  if (!beforePan) throw new Error('No preview view before pan')
+  await session.startPicking()
+  await session.app.evaluate(({ BrowserWindow, WebContentsView }) => {
+    const overlay = BrowserWindow.getAllWindows()
+      .flatMap((win) => win.contentView.children)
+      .find(
+        (view): view is InstanceType<typeof WebContentsView> =>
+          view instanceof WebContentsView && view.webContents.getURL().endsWith('/pick.html'),
+      )?.webContents
+    if (!overlay) throw new Error('The pick overlay is missing')
+    const marked = globalThis as { guiE2eInput?: boolean }
+    marked.guiE2eInput = true
+    try {
+      overlay.sendInputEvent({ type: 'mouseMove', x: 200, y: 200 })
+      overlay.sendInputEvent({ type: 'mouseDown', x: 200, y: 200, button: 'middle', clickCount: 1 })
+      for (let i = 1; i <= 4; i++) {
+        overlay.sendInputEvent({
+          type: 'mouseMove',
+          x: 200 + 20 * i,
+          y: 200 + Math.round((50 * i) / 4),
+          modifiers: ['middlebuttondown'],
+        })
+      }
+      overlay.sendInputEvent({ type: 'mouseUp', x: 280, y: 250, button: 'middle', clickCount: 1 })
+    } finally {
+      marked.guiE2eInput = false
+    }
+  })
+  const afterPan = await waitFor(
+    async () => {
+      const next = await session.app.evaluate(views)
+      return next && Math.abs(next.preview.x - (beforePan.preview.x + 80)) <= 4 ? next : null
+    },
+    'middle-drag panning in Design mode',
+    { timeout: 15_000 },
+  )
+  expect(Math.abs(afterPan.preview.y - (beforePan.preview.y + 50))).toBeLessThanOrEqual(4)
+  expect((await session.state()).preview.selecting).toBe(true)
+  expect(
+    await (await session.previewPage()).evaluate(
+      () => document.querySelectorAll('[data-gui-pan]').length,
+    ),
+  ).toBe(0)
+  await session.chrome.evaluate(() => window.gui.stopSelecting())
+  await waitFor(async () => !(await session.state()).preview.selecting, 'picking off after pan')
+
+  // A zoomed-out device frame: the pick lands on the button where it's drawn, and Ctrl+wheel
+  // anchors the zoom under the pointer even when the centered frame is inset from the canvas.
   await clickMenu(session, 'Mobile Viewport')
   await waitFor(async () => (await session.state()).preview.frame, 'the mobile frame')
-  await clickMenu(session, 'Zoom Out')
-  await clickMenu(session, 'Zoom Out')
-  const { frame } = await waitFor(async () => {
-    const { preview } = await session.state()
+  const mobileBeforeZoom = await waitFor(async () => {
+    const layout = await session.app.evaluate(views)
     const size = await session.app.evaluate(pageSize)
-    return preview.frame && size?.width === 390 ? preview : null
-  }, 'the mobile frame zoomed out')
+    const { frame } = (await session.state()).preview
+    return layout && frame && size?.width === 390 ? { layout, frame } : null
+  }, 'the fitted mobile frame')
+  await session.startPicking()
+  const mobileOverlay = await session.pickPage()
+  const anchor = { x: 80, y: 120 }
+  const anchorPageX = anchor.x / mobileBeforeZoom.frame.scale
+  const anchorWindowX = mobileBeforeZoom.layout.preview.x + anchor.x
+  await mobileOverlay.mouse.move(anchor.x, anchor.y)
+  await mobileOverlay.keyboard.down('Control')
+  await mobileOverlay.mouse.wheel(0, -120)
+  await mobileOverlay.keyboard.up('Control')
+  const mobileZoomed = mobileBeforeZoom.frame.scale * Math.exp(PINCH_DELTA_MAX * 0.01)
+  await zoomIs(session, mobileZoomed, 'the mobile frame zoomed around pointer')
+  const mobileAfterZoom = await session.app.evaluate(views)
+  if (!mobileAfterZoom) throw new Error('No mobile preview after zoom')
+  // The page pixel under `anchor` stays at the same window x (within rounding).
+  expect(
+    Math.abs(mobileAfterZoom.preview.x + anchorPageX * mobileZoomed - anchorWindowX),
+  ).toBeLessThanOrEqual(3)
+  await session.chrome.evaluate(() => window.gui.stopSelecting())
+  await waitFor(async () => !(await session.state()).preview.selecting, 'picking off after zoom')
+
+  await clickMenu(session, 'Zoom Out')
+  await clickMenu(session, 'Zoom Out')
+  await clickMenu(session, 'Zoom Out')
+  const mobileZoomedOut = mobileZoomed / ZOOM_STEP ** 3
+  await zoomIs(session, mobileZoomedOut, 'the mobile frame zoomed out')
+  const { frame } = (await session.state()).preview
   if (!frame) throw new Error('No frame')
   const phone = await counterBox(session)
   const tapped = await pickAt(session, {
@@ -1171,6 +1255,384 @@ test('at any zoom a pick finds the element, and the agent sees the page at its C
   const mobileFit = Math.min(1, 1600 / (390 * dpr), 1960 / (844 * dpr))
   expect(mobile.width).toBeLessThanOrEqual(Math.round(390 * mobileFit * dpr))
   expect(mobile.width).toBeGreaterThanOrEqual(Math.min(390, Math.round(390 * mobileFit * dpr)) - 2)
+})
+
+test('a page handles its own Ctrl+wheel and middle-drag first, while an ordinary page zooms and pans', async ({
+  launch,
+}) => {
+  const session = await launch({ fixture: 'vite', reducedMotion: 'reduce' })
+  await session.waitForPreview()
+  await session.app.evaluate(setContentSize, WINDOW)
+  await waitFor(async () => {
+    const layout = await settledViews(session)
+    return layout?.content.width === WINDOW.width ? layout : null
+  }, 'the preview filling the resized window')
+
+  const sendPreviewWheel = (at: Point, deltaY: number) =>
+    session.app.evaluate(
+      ({ webContents }, input) => {
+        const preview = webContents
+          .getAllWebContents()
+          .find((wc) => /^https?:\/\//.test(wc.getURL()))
+        if (!preview) throw new Error('The preview webContents is missing')
+        preview.sendInputEvent({
+          type: 'mouseWheel',
+          x: input.x,
+          y: input.y,
+          deltaY: input.deltaY,
+          modifiers: ['control'],
+          hasPreciseScrollingDeltas: true,
+          canScroll: true,
+        })
+      },
+      { ...at, deltaY },
+    )
+
+  const sendPreviewMiddleDrag = (from: Point, dx: number, dy: number) =>
+    session.app.evaluate(
+      ({ webContents }, input) => {
+        const preview = webContents
+          .getAllWebContents()
+          .find((wc) => /^https?:\/\//.test(wc.getURL()))
+        if (!preview) throw new Error('The preview webContents is missing')
+        preview.sendInputEvent({
+          type: 'mouseMove',
+          x: input.x,
+          y: input.y,
+          globalX: input.x,
+          globalY: input.y,
+        })
+        preview.sendInputEvent({
+          type: 'mouseDown',
+          x: input.x,
+          y: input.y,
+          globalX: input.x,
+          globalY: input.y,
+          button: 'middle',
+          clickCount: 1,
+        })
+        for (let i = 1; i <= 4; i++) {
+          const x = input.x + Math.round((input.dx * i) / 4)
+          const y = input.y + Math.round((input.dy * i) / 4)
+          preview.sendInputEvent({
+            type: 'mouseMove',
+            x,
+            y,
+            globalX: x,
+            globalY: y,
+            modifiers: ['middlebuttondown'],
+          })
+        }
+        preview.sendInputEvent({
+          type: 'mouseUp',
+          x: input.x + input.dx,
+          y: input.y + input.dy,
+          globalX: input.x + input.dx,
+          globalY: input.y + input.dy,
+          button: 'middle',
+          clickCount: 1,
+        })
+      },
+      { ...from, dx, dy },
+    )
+
+  const preview = await session.previewPage()
+
+  // 1. An ordinary page: Ctrl+wheel zooms around the pointer, middle-drag pans the zoomed view,
+  // and middle-clicking a link cancels `auxclick` so it does not open a tab or navigate.
+  await sendPreviewWheel({ x: 300, y: 260 }, 120)
+  const zoomed = Math.exp(PINCH_DELTA_MAX * 0.01)
+  await zoomIs(session, zoomed, 'ordinary page zoomed by Ctrl+wheel')
+
+  const beforePan = await session.app.evaluate(views)
+  if (!beforePan) throw new Error('No preview view before pan')
+  await sendPreviewMiddleDrag({ x: 300, y: 260 }, 80, 40)
+  const afterPan = await waitFor(
+    async () => {
+      const next = await session.app.evaluate(views)
+      return next && next.preview.x > beforePan.preview.x + 20 ? next : null
+    },
+    'ordinary page panned by middle-drag',
+    { timeout: 15_000 },
+  )
+  expect(afterPan.preview.y).toBeGreaterThan(beforePan.preview.y + 10)
+  // The grabbing cursor overlay is removed cleanly once panning ends so clicks still reach the page.
+  expect(
+    await preview.evaluate(() => getComputedStyle(document.documentElement, '::after').content),
+  ).toBe('none')
+
+  const linkCheck = await preview.evaluate(() => {
+    const state = { sawAux: false, preventedAfter: false }
+    ;(window as unknown as { __guiLinkCheck?: typeof state }).__guiLinkCheck = state
+    const link = document.createElement('a')
+    link.id = 'gui-test-link'
+    link.href = 'https://example.com/'
+    link.textContent = 'External link'
+    link.style.cssText = 'position:fixed;inset:0;z-index:9999;display:block;'
+    link.addEventListener('auxclick', (event) => {
+      state.sawAux = true
+      setTimeout(() => {
+        state.preventedAfter = event.defaultPrevented
+      }, 0)
+    })
+    document.body.append(link)
+    return location.href
+  })
+  await preview.click('#gui-test-link', { button: 'middle' })
+  await waitFor(
+    () =>
+      preview.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __guiLinkCheck?: { sawAux: boolean; preventedAfter: boolean }
+            }
+          ).__guiLinkCheck?.preventedAfter === true,
+      ),
+    'auxclick prevented after bubbling past the link',
+    { timeout: 10_000 },
+  )
+  expect(await preview.evaluate(() => location.href)).toBe(linkCheck)
+  await preview.evaluate(() => document.getElementById('gui-test-link')?.remove())
+
+  // 2. An element handling Ctrl+wheel and middle-drag itself (a map, 3D canvas, etc.):
+  // it keeps both gestures, and Gui's camera neither zooms nor pans.
+  await preview.evaluate(() => {
+    const log = {
+      wheel: 0,
+      down: 0,
+      move: 0,
+      up: 0,
+      stopWheel: 0,
+      dragging: false,
+      stopOnly: false,
+    }
+    ;(window as unknown as { __guiElLog?: typeof log }).__guiElLog = log
+    const el = document.createElement('div')
+    el.id = 'gui-test-canvas'
+    el.style.cssText = 'position:fixed;inset:0;z-index:9999;'
+    el.addEventListener(
+      'wheel',
+      (event) => {
+        if (!(event.ctrlKey || event.metaKey)) return
+        if (log.stopOnly) {
+          event.stopPropagation()
+          log.stopWheel += 1
+          return
+        }
+        event.preventDefault()
+        log.wheel += 1
+      },
+      { passive: false },
+    )
+    el.addEventListener('mousedown', (event) => {
+      if (event.button !== 1) return
+      event.preventDefault()
+      log.dragging = true
+      log.down += 1
+    })
+    const onMove = () => {
+      if (log.dragging) log.move += 1
+    }
+    const onUp = (event: MouseEvent) => {
+      if (!log.dragging || event.button !== 1) return
+      log.dragging = false
+      log.up += 1
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    ;(window as unknown as { __guiElCleanup?: () => void }).__guiElCleanup = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      el.remove()
+    }
+    document.body.append(el)
+  })
+
+  const beforeEl = {
+    zoom: (await session.state()).preview.zoom,
+    views: await session.app.evaluate(views),
+  }
+  await sendPreviewWheel({ x: 300, y: 260 }, 120)
+  await waitFor(
+    () =>
+      preview.evaluate(
+        () => (window as unknown as { __guiElLog?: { wheel: number } }).__guiElLog?.wheel === 1,
+      ),
+    'element received Ctrl+wheel',
+  )
+  await sendPreviewMiddleDrag({ x: 300, y: 260 }, -60, -30)
+  await waitFor(
+    () =>
+      preview.evaluate(
+        () => (window as unknown as { __guiElLog?: { up: number } }).__guiElLog?.up === 1,
+      ),
+    'element received middle-drag through mouseup',
+  )
+  // Also check an element that only calls stopPropagation() on Ctrl+wheel.
+  await preview.evaluate(() => {
+    const log = (window as unknown as { __guiElLog?: { stopOnly: boolean } }).__guiElLog
+    if (log) log.stopOnly = true
+  })
+  await sendPreviewWheel({ x: 300, y: 260 }, 120)
+  await waitFor(
+    () =>
+      preview.evaluate(
+        () =>
+          (window as unknown as { __guiElLog?: { stopWheel: number } }).__guiElLog?.stopWheel === 1,
+      ),
+    'element received stopPropagation Ctrl+wheel',
+  )
+  await sleep(200)
+  const elLog = await preview.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __guiElLog?: { wheel: number; down: number; move: number; up: number; stopWheel: number }
+        }
+      ).__guiElLog,
+  )
+  expect(elLog).toMatchObject({ wheel: 1, down: 1, up: 1, stopWheel: 1 })
+  expect(elLog?.move ?? 0).toBeGreaterThan(0)
+  expect((await session.state()).preview.zoom).toBeCloseTo(beforeEl.zoom, 4)
+  expect((await session.app.evaluate(views))?.preview).toEqual(beforeEl.views?.preview)
+  await preview.evaluate(() =>
+    (window as unknown as { __guiElCleanup?: () => void }).__guiElCleanup?.(),
+  )
+
+  // 3. A page listening on `window` in the bubble phase (registered after Gui's preload):
+  // the page's `window` listeners still run first and keep both gestures.
+  await preview.evaluate(() => {
+    const log = { wheel: 0, down: 0, move: 0, up: 0, dragging: false }
+    ;(window as unknown as { __guiWinLog?: typeof log }).__guiWinLog = log
+    const onWheel = (event: WheelEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return
+      event.preventDefault()
+      log.wheel += 1
+    }
+    const onDown = (event: MouseEvent) => {
+      if (event.button !== 1) return
+      event.preventDefault()
+      log.dragging = true
+      log.down += 1
+    }
+    const onMove = () => {
+      if (log.dragging) log.move += 1
+    }
+    const onUp = (event: MouseEvent) => {
+      if (!log.dragging || event.button !== 1) return
+      log.dragging = false
+      log.up += 1
+    }
+    window.addEventListener('wheel', onWheel, { passive: false })
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    ;(window as unknown as { __guiWinCleanup?: () => void }).__guiWinCleanup = () => {
+      window.removeEventListener('wheel', onWheel)
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+  })
+
+  const beforeWin = {
+    zoom: (await session.state()).preview.zoom,
+    views: await session.app.evaluate(views),
+  }
+  await sendPreviewWheel({ x: 300, y: 260 }, 120)
+  await waitFor(
+    () =>
+      preview.evaluate(
+        () => (window as unknown as { __guiWinLog?: { wheel: number } }).__guiWinLog?.wheel === 1,
+      ),
+    'window bubble listener received Ctrl+wheel',
+  )
+  await sendPreviewMiddleDrag({ x: 300, y: 260 }, -60, -30)
+  await waitFor(
+    () =>
+      preview.evaluate(
+        () => (window as unknown as { __guiWinLog?: { up: number } }).__guiWinLog?.up === 1,
+      ),
+    'window bubble listener received middle-drag through mouseup',
+  )
+  await sleep(200)
+  const winLog = await preview.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __guiWinLog?: { wheel: number; down: number; move: number; up: number }
+        }
+      ).__guiWinLog,
+  )
+  expect(winLog).toMatchObject({ wheel: 1, down: 1, up: 1 })
+  expect(winLog?.move ?? 0).toBeGreaterThan(0)
+  expect((await session.state()).preview.zoom).toBeCloseTo(beforeWin.zoom, 4)
+  expect((await session.app.evaluate(views))?.preview).toEqual(beforeWin.views?.preview)
+
+  // Once the page removes its window listeners, Gui's camera resumes zooming cleanly.
+  await preview.evaluate(() =>
+    (window as unknown as { __guiWinCleanup?: () => void }).__guiWinCleanup?.(),
+  )
+  await sendPreviewWheel({ x: 300, y: 260 }, 120)
+  await zoomIs(
+    session,
+    beforeWin.zoom * Math.exp(PINCH_DELTA_MAX * 0.01),
+    'ordinary page zooming again after window listeners are removed',
+  )
+
+  // 4. An element taking the middle button on `pointerdown` via `setPointerCapture` without
+  // calling `preventDefault()` (e.g. three.js OrbitControls): it keeps the drag, and Gui
+  // does not pan alongside it.
+  await preview.evaluate(() => {
+    const log = { down: 0, move: 0, up: 0, captured: false, dragging: false }
+    ;(window as unknown as { __guiOrbitLog?: typeof log }).__guiOrbitLog = log
+    const el = document.createElement('div')
+    el.id = 'gui-test-orbit'
+    el.style.cssText = 'position:fixed;inset:0;z-index:9999;'
+    el.addEventListener('pointerdown', (event) => {
+      if (event.button !== 1) return
+      el.setPointerCapture(event.pointerId)
+      log.captured = el.hasPointerCapture(event.pointerId)
+      log.dragging = true
+      log.down += 1
+    })
+    el.addEventListener('pointermove', () => {
+      if (log.dragging) log.move += 1
+    })
+    el.addEventListener('pointerup', (event) => {
+      if (!log.dragging || event.button !== 1) return
+      log.dragging = false
+      log.up += 1
+    })
+    document.body.append(el)
+  })
+  const beforeOrbit = await session.app.evaluate(views)
+  if (!beforeOrbit) throw new Error('No preview view before pointer-capture check')
+  await sendPreviewMiddleDrag({ x: 300, y: 260 }, -60, -30)
+  await waitFor(
+    () =>
+      preview.evaluate(
+        () => (window as unknown as { __guiOrbitLog?: { up: number } }).__guiOrbitLog?.up === 1,
+      ),
+    'pointer-capturing element received middle-drag through pointerup',
+  )
+  await sleep(200)
+  const orbitLog = await preview.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __guiOrbitLog?: { down: number; move: number; up: number; captured: boolean }
+        }
+      ).__guiOrbitLog,
+  )
+  expect(orbitLog).toMatchObject({ down: 1, up: 1, captured: true })
+  expect(orbitLog?.move ?? 0).toBeGreaterThan(0)
+  expect((await session.app.evaluate(views))?.preview).toEqual(beforeOrbit.preview)
+  expect(
+    await preview.evaluate(() => getComputedStyle(document.documentElement, '::after').content),
+  ).toBe('none')
+  await preview.evaluate(() => document.getElementById('gui-test-orbit')?.remove())
 })
 
 test('focus mode shows only the preview, and Esc or ⌘\\ brings back what was showing', async ({

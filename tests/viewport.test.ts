@@ -237,6 +237,29 @@ describe('a canvas frame at its own size', () => {
     })
   })
 
+  test('zooming a centered device frame around a page point anchors in area coordinates', () => {
+    const window = { x: 40, y: 80, width: 1200, height: 800 }
+    const placed = placePreview('mobile', window, null)
+    // Mobile is centered inside `window`, so `visible` is inset from `area`.
+    expect(placed.visible.x).toBeGreaterThan(window.x)
+    const css = { x: 120, y: 260 }
+    const inArea = {
+      x: css.x * placed.scale + (placed.bounds.x - window.x),
+      y: css.y * placed.scale + (placed.bounds.y - window.y),
+    }
+    const zoomed = zoomPreviewCamera('mobile', window, placed.camera, 1.5, inArea)
+    const after = placePreview('mobile', window, zoomed)
+    // The page point under the pointer stays at the same window pixel after zooming.
+    expect(after.bounds.x + css.x * after.scale).toBeCloseTo(
+      placed.bounds.x + css.x * placed.scale,
+      0,
+    )
+    expect(after.bounds.y + css.y * after.scale).toBeCloseTo(
+      placed.bounds.y + css.y * placed.scale,
+      0,
+    )
+  })
+
   test('a wheel zooms by its notch or pinch, and Desktop zoomed in lays out at the canvas size', () => {
     expect(wheelZoomFactor(100, false, false)).toBe(1)
     expect(wheelZoomFactor(100, true, false)).toBeCloseTo(Math.exp(-PINCH_DELTA_MAX * 0.01), 9)
@@ -321,6 +344,33 @@ describe("the preview's emulated viewport", () => {
     const overrides = sent.filter((c) => c.method === 'Emulation.setDeviceMetricsOverride')
     expect(overrides.at(-1)?.params).toMatchObject({ width: 390, height: 844 })
     expect(emulation.scale).toBe(mobile.scale)
+    emulation.dispose()
+  })
+
+  test('apply resolves once without retrying forever when CDP fails', async () => {
+    let calls = 0
+    let tail: Promise<unknown> = Promise.resolve()
+    const failing = Object.assign(new EventEmitter(), {
+      exclusive: <T>(fn: () => Promise<T>) => {
+        const run = tail.then(fn)
+        tail = run.catch(() => undefined)
+        return run
+      },
+      command: async () => {
+        calls++
+        throw new Error('renderer gone')
+      },
+    }) as unknown as Inspector
+    const emulation = new ViewportEmulation(failing)
+    const laptop = placePreview('laptop', area(1200, 800)).emulation
+    const origError = console.error
+    console.error = () => undefined
+    try {
+      await emulation.apply(laptop)
+    } finally {
+      console.error = origError
+    }
+    expect(calls).toBe(1)
     emulation.dispose()
   })
 

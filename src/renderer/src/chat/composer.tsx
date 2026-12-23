@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { MAX_IMAGES } from '../../../shared/bounded'
+import { withFileNames } from '../../../shared/file-links'
 import { matchesShortcut, shortcutText } from '../../../shared/shortcuts'
 import type { ChatMeta, Problem, VariationAction, VariationsShown } from '../../../shared/types'
 import { gui } from '../lib/api'
@@ -45,7 +45,7 @@ import { AgentSetup, shouldShowAgentSetup } from './agent-setup'
 import { AutoToggle } from './auto-toggle'
 import { useCommandMenu } from './command-menu'
 import { caretOffset, draftText, inTextOrder, serializeDraft } from './draft'
-import { imageFiles, sentAsset } from './images'
+import { sentAsset, transferredFiles } from './images'
 import { ModelButton } from './model-picker'
 import { NewChatQuestion } from './new-chat-question'
 import { PromptEditor, type PromptEditorHandle } from './prompt-editor'
@@ -89,7 +89,8 @@ export function useImageDrop(canvas: boolean) {
       if (!hasFiles(event)) return
       event.preventDefault()
       setDropping(false)
-      void attachFiles([...event.dataTransfer.files], canvas)
+      const { files, folders } = transferredFiles(event.dataTransfer)
+      void attachFiles(files, canvas, folders)
     },
   }
   return { dropping, handlers }
@@ -103,7 +104,7 @@ export function ImageDropOverlay() {
       className="pointer-events-none absolute inset-2 z-chrome flex items-center gap-2 rounded-lg border border-dashed border-muted px-3 text-small font-medium text-muted"
     >
       <Paperclip className="size-3.5 shrink-0" aria-hidden="true" />
-      Drop images to attach
+      Drop files to attach
     </div>
   )
 }
@@ -196,8 +197,6 @@ export function Composer({
         ? 'Wait for the narration to be transcribed'
         : 'Write a message first'
 
-  const attach = (files: Iterable<File>) => attachFiles(files, meta.canvas)
-
   // While the agent works, Enter queues the message or steers its reply, as Settings says,
   // and ⌘↩ does the other. Steering needs a reply that can take it (`canSteer`): without
   // one, both queue.
@@ -282,10 +281,11 @@ export function Composer({
   }
 
   const onPaste = (event: ClipboardEvent) => {
-    const files = [...(event.clipboardData?.files ?? [])]
-    if (imageFiles(files).images.length === 0) return false
-    void attach(files)
-    const names = new Set(files.map((file) => file.name))
+    const { files, folders } = transferredFiles(event.clipboardData)
+    if (files.length === 0) return false
+    void attachFiles(files, meta.canvas, folders)
+    // Copied files come with their names as text, or their paths.
+    const names = new Set(files.flatMap((file) => [file.name, gui.filePathOf(file)]))
     const lines = (event.clipboardData?.getData('text/plain') ?? '').split(/[\r\n]+/)
     if (!lines.every((line) => !line.trim() || names.has(line.trim()))) return false
     event.preventDefault()
@@ -328,7 +328,7 @@ export function Composer({
         {followUp && (
           <FollowUpCard
             number={followUp.index + 1}
-            prompt={followUp.prompt}
+            prompt={withFileNames(followUp.prompt)}
             onRemove={() => {
               setFollowUp(null)
               input.current?.focus({ preventScroll: true })
@@ -465,27 +465,20 @@ export function Composer({
           <div className="@container flex items-center gap-1 px-2 pb-2">
             <IconButton
               className={HIT_AREA}
-              label="Attach images"
+              label="Attach files"
               icon={Paperclip}
-              disabled={attachments.length + pending >= MAX_IMAGES}
-              title={
-                attachments.length + pending >= MAX_IMAGES
-                  ? `Up to ${MAX_IMAGES} images per message`
-                  : undefined
-              }
               onClick={() => picker.current?.click()}
             />
             <input
               ref={picker}
               type="file"
-              accept="image/*"
               multiple
               hidden
               onChange={(event) => {
                 const files = [...(event.target.files ?? [])]
                 // Cleared so choosing the same file again still fires a change.
                 event.target.value = ''
-                void attach(files)
+                void attachFiles(files, meta.canvas)
               }}
             />
             <AutoToggle meta={meta} />

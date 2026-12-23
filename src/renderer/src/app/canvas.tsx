@@ -197,6 +197,14 @@ function turnRunning(state: WindowState) {
 const sheetOver = (state: WindowState) =>
   state.shortcutsOpen || state.viewportSheetOpen || state.comparison !== null
 
+function intersectRect(a: Rect, b: Rect): Rect {
+  const x = Math.max(a.x, b.x)
+  const y = Math.max(a.y, b.y)
+  const right = Math.min(a.x + a.width, b.x + b.width)
+  const bottom = Math.min(a.y + a.height, b.y + b.height)
+  return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) }
+}
+
 function ViewportEdge({
   frame,
   presets,
@@ -208,9 +216,16 @@ function ViewportEdge({
   agentActive?: boolean
   agentViewport?: boolean
 }) {
+  // Follow live camera pan/zoom updates on a lightweight channel so panning a device frame
+  // does not push a full WindowState or re-render the rest of the chrome.
+  const [override, setOverride] = useState<{ base: ViewportFrame; live: ViewportFrame } | null>(
+    null,
+  )
+  useEffect(() => gui.onPreviewFrame((live) => setOverride({ base: frame, live })), [frame])
+  const shown = override && override.base === frame ? override.live : frame
   // Clipped to the preview's area (less the rulers): zoomed in, the frame is larger than the
   // canvas, and the chrome around it (toolbar, chat, drawer) stays clear of it.
-  const { clip, rect, label } = frame
+  const { clip, rect, label } = shown
   const inset = (box: Rect): Rect => ({
     x: box.x - clip.x,
     y: box.y - clip.y,
@@ -226,7 +241,7 @@ function ViewportEdge({
       <DeviceFrame
         rect={inset(rect)}
         label={inset(label)}
-        {...frameLabel(frame.viewport, frame.scale, presets, frame.zoomed)}
+        {...frameLabel(shown.viewport, shown.scale, presets, shown.zoomed)}
         agentActive={agentActive}
         agentViewport={agentViewport}
       />
@@ -241,7 +256,7 @@ function ViewportEdge({
  * it fades out where it ends, and a shorter one cuts off its bottom, rather than blowing it up.
  */
 function Still({ src, frame }: { src: string; frame: ViewportFrame | null }) {
-  const rect = frame?.rect
+  const rect = frame ? intersectRect(frame.rect, frame.clip) : undefined
   return (
     <div
       className={cn('pointer-events-none absolute [container-type:size]', !rect && 'inset-0')}
@@ -1459,7 +1474,7 @@ function ProjectForm({
  */
 function EmptyState({ state }: { state: WindowState }) {
   const account = useAccount()
-  // Gui needs an account before anything else; projects asked for meanwhile open after.
+  // Signing in, or continuing without, comes first; projects asked for meanwhile open after.
   if (!account) return null
   if (needsSignIn(account)) return <SignIn note={account.note} />
   if (state.openRequest) return <OpenRequestCard request={state.openRequest} home={state.home} />
