@@ -1,6 +1,8 @@
 # What Gui adds to electron-builder's Windows installer, which includes this file by itself.
 
 !include "Win\COM.nsh"
+!include "getProcessInfo.nsh"
+Var pid
 
 !macro customInit
   # Quitting Gui with an update waiting starts its installer with `--updated /S` (electron-updater's
@@ -15,6 +17,19 @@
   ${if} ${FileExists} "$DESKTOP\${SHORTCUT_NAME}.lnk"
     StrCpy $hadDesktopShortcut "true"
   ${endIf}
+!macroend
+
+# Runs once the window is there, in place of electron-builder's look for a running Gui. The last two
+# lines are that look, and getProcessInfo.nsh and $pid above belong to it.
+!macro customCheckAppRunning
+  # Gui has closed by now, so Windows opens the window behind whatever is in front. This puts it
+  # above the other windows, once, and leaves the keyboard where it is.
+  ${if} ${isUpdated}
+    System::Call 'user32::SetWindowPos(p $HWNDPARENT, p -1, i 0, i 0, i 0, i 0, i 0x13)'
+    System::Call 'user32::SetWindowPos(p $HWNDPARENT, p -2, i 0, i 0, i 0, i 0, i 0x13)'
+  ${endIf}
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  !insertmacro _CHECK_APP_RUNNING
 !macroend
 
 # Takes the unpacked files away once the window has closed. NSIS does that too, but only after it
