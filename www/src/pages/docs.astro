@@ -1,10 +1,29 @@
 ---
+import canvasesDark from '../assets/docs/canvases-dark.webp'
+import canvasesLight from '../assets/docs/canvases-light.webp'
+import chatDiffDark from '../assets/docs/chat-diff-dark.webp'
+import chatDiffLight from '../assets/docs/chat-diff-light.webp'
+import designModeDark from '../assets/docs/design-mode-dark.webp'
+import designModeLight from '../assets/docs/design-mode-light.webp'
+import otherAgentsDark from '../assets/docs/other-agents-dark.webp'
+import otherAgentsLight from '../assets/docs/other-agents-light.webp'
+import rulersDark from '../assets/docs/rulers-dark.webp'
+import rulersLight from '../assets/docs/rulers-light.webp'
+import screenSizesDark from '../assets/docs/screen-sizes-dark.webp'
+import screenSizesLight from '../assets/docs/screen-sizes-light.webp'
+import startDark from '../assets/docs/start-dark.webp'
+import startLight from '../assets/docs/start-light.webp'
+import variationsDark from '../assets/docs/variations-dark.webp'
+import variationsLight from '../assets/docs/variations-light.webp'
+import Shot from '../components/Shot.astro'
 import TextPage from '../components/TextPage.astro'
 
 // For people who download Gui, about the released app. Keep in sync with docs/using-gui.md and
 // src/shared/shortcuts.ts; leave out what has not shipped yet.
 const feedback = 'https://x.com/bridgerto'
 const github = 'https://github.com/brijr/gui'
+const docWidths = [640, 1280]
+const docSizes = '(min-width: 44rem) 40rem, calc(100vw - 3rem)'
 
 const sections = [
   ['start', 'What you need'],
@@ -125,6 +144,16 @@ const shortcuts = [
     Click <strong>Open project…</strong> (⌘O) on the start screen and pick a folder. Gui detects
     your package manager and dev script, shows you the command, and asks before running anything.
   </p>
+  <figure class="doc-shot">
+    <Shot
+      light={startLight}
+      dark={startDark}
+      widths={docWidths}
+      sizes={docSizes}
+      eager
+      alt="Gui start screen showing Open project, New project, New canvas, and Clone buttons above recent canvases and Claude Code marked Ready."
+    />
+  </figure>
   <ul>
     <li>
       Missing dependencies install in the same step, and if a project has <code>.env.example</code>,
@@ -181,6 +210,15 @@ const shortcuts = [
     Your agent gets a screenshot, the HTML and styles, and the source file and line for each one.
     Paste or drop a reference image onto the chat to include it inline too.
   </p>
+  <figure class="doc-shot">
+    <Shot
+      light={designModeLight}
+      dark={designModeDark}
+      widths={docWidths}
+      sizes={docSizes}
+      alt="Gui in design mode with the Start writing button selected as badge 1 and a matching 1 Button marker inside the floating chat box."
+    />
+  </figure>
 
   <h3>Notes, measuring, text edits, and voice</h3>
   <ul>
@@ -225,6 +263,15 @@ const shortcuts = [
     </li>
   </ul>
   <p>On a canvas, ask for versions of a page instead. Each version lands as its own frame.</p>
+  <figure class="doc-shot">
+    <Shot
+      light={variationsLight}
+      dark={variationsDark}
+      widths={docWidths}
+      sizes={docSizes}
+      alt="Gui showing a live hero variation in the preview alongside the chat switcher row reading 1 of 3 · Editorial headline with Use this and close buttons."
+    />
+  </figure>
 
   <h2 id="chat">The chat</h2>
   <p>
@@ -244,6 +291,15 @@ const shortcuts = [
     of selected elements alongside the changed files. Click either picture to view it large and use
     ← and → to switch between them. Hover any finished reply to copy it as Markdown.
   </p>
+  <figure class="doc-shot">
+    <Shot
+      light={chatDiffLight}
+      dark={chatDiffDark}
+      widths={docWidths}
+      sizes={docSizes}
+      alt="Floating Claude Code chat showing a completed edit with Before and After thumbnails of the updated button, 1 file changed, Follow up, Undo, and the Auto pill."
+    />
+  </figure>
   <ul>
     <li>
       Click <strong>Undo</strong> (or press ⌘Z while chat is open) to restore files from the last
@@ -314,6 +370,15 @@ const shortcuts = [
     full size, and tells your agent which size you are looking at. Use ⌘+ and ⌘− to zoom, ⌘0 to
     reset, and ⌘\ for Focus mode (Esc exits).
   </p>
+  <figure class="doc-shot">
+    <Shot
+      light={screenSizesLight}
+      dark={screenSizesDark}
+      widths={docWidths}
+      sizes={docSizes}
+      alt="Gui previewing a web app inside the centered Mobile 390 by 844 device frame with the viewport switcher active in the toolbar."
+    />
+  </figure>
 
   <h2 id="iphone">iPhone</h2>
   <p>
@@ -364,6 +429,15 @@ const shortcuts = [
     your agent sees your guides, can flag elements within 8 px of a guide, and can add or remove
     guides for you.
   </p>
+  <figure class="doc-shot">
+    <Shot
+      light={rulersLight}
+      dark={rulersDark}
+      widths={docWidths}
+      sizes={docSizes}
+      alt="Gui preview with top and left CSS-pixel rulers visible and horizontal and vertical blue guides aligned to the page headline and left margin."
+    />
+  </figure>
 
   <h2 id="recordings">Screenshots and recordings</h2>
   <p>
@@ -407,6 +481,15 @@ const shortcuts = [
     versions of one. Each frame is a single HTML file you can move, resize, name, and compare side
     by side.
   </p>
+  <figure class="doc-shot">
+    <Shot
+      light={canvasesLight}
+      dark={canvasesDark}
+      widths={docWidths}
+      sizes={docSizes}
+      alt="Gui canvas showing three web page frames side by side inside a Homepage directions section, with the Landing frame selected."
+    />
+  </figure>
   <ul>
     <li>
       Scroll to pan and pinch or ⌘-scroll to zoom. Press H for the hand tool, V to move frames, and
@@ -460,6 +543,15 @@ const shortcuts = [
     your recent projects or canvases without starting Gui’s own chat until you press ⌘B; folders
     Gui has never opened still ask you on the start screen first.
   </p>
+  <figure class="doc-shot">
+    <Shot
+      light={otherAgentsLight}
+      dark={otherAgentsDark}
+      widths={docWidths}
+      sizes={docSizes}
+      alt="Gui Settings open to Connect showing Let other agents use Gui enabled with the Claude Code MCP setup command and masked bearer token."
+    />
+  </figure>
 
   <h2 id="github">GitHub</h2>
   <p>
@@ -563,6 +655,17 @@ const shortcuts = [
   ol {
     padding-left: var(--s-4);
     margin-bottom: var(--s-3);
+  }
+  .doc-shot {
+    margin: var(--s-4) 0;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid var(--rule);
+  }
+  .doc-shot :global(img) {
+    display: block;
+    width: 100%;
+    height: auto;
   }
   .keys {
     width: 100%;
