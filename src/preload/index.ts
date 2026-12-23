@@ -52,6 +52,7 @@ const api: GuiApi = {
   getAccountProfile: () => request(Invoke.accountProfile),
   accountSignIn: () => request(Invoke.accountSignIn),
   cancelAccountSignIn: () => request(Invoke.accountCancel),
+  continueWithoutAccount: () => request(Invoke.accountSkip),
   signOutAccount: () => request(Invoke.accountSignOut),
   setAccountUpdates: (updates) => request(Invoke.accountUpdates, updates),
   getGitHub: (refresh) =>

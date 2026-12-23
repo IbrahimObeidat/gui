@@ -1,6 +1,10 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage } from 'node:http'
 import { join } from 'node:path'
+import type { Locator } from '@playwright/test'
+import { NO_KEYRING } from '../src/main/secure-storage'
+import type { AccountState } from '../src/shared/account'
+import { waitFor } from './helpers/env'
 import type { GuiSession } from './helpers/session'
 import { expect, test } from './helpers/test'
 
@@ -14,6 +18,10 @@ function accountService() {
     starts: 0,
     updates: false,
     signedOut: false,
+    /** Every path Gui has asked for, in order */
+    asked: [] as string[],
+    /** Said instead of starting a sign-in */
+    refusal: null as string | null,
   }
   const readBody = (request: IncomingMessage) =>
     new Promise<Record<string, unknown>>((resolve) => {
@@ -31,8 +39,10 @@ function accountService() {
     }
     // A proxy is asked for the whole address, the service itself for the path alone.
     const { pathname } = new URL(request.url ?? '/', 'http://service')
+    service.asked.push(pathname)
     void readBody(request).then((body) => {
       if (pathname === '/auth/start') {
+        if (service.refusal) return reply({ error: service.refusal }, 503)
         service.starts++
         service.loopback = Number(body.port)
         return reply({ attempt: 'a'.repeat(72), id: 'public', expiresAt: Date.now() + 60_000 })
@@ -94,6 +104,19 @@ const standIns = (session: GuiSession) =>
 /** Where the browser was sent, which is only once the service has answered. */
 const opened = (session: GuiSession) =>
   session.app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened)
+
+/** Settings → Account, in its own window. */
+async function accountSettings(session: GuiSession) {
+  await session.chrome.evaluate(() => window.gui.openSettings('account'))
+  return waitFor(
+    () =>
+      session.app
+        .context()
+        .pages()
+        .find((page) => page.url().endsWith('/settings.html')),
+    'the Settings window',
+  )
+}
 
 test('a new user signs in before Gui opens a project, then the project opens', async ({
   launch,
@@ -162,20 +185,7 @@ test('a sign-in that fails says so; cancelling and signing out ask again', async
     expect(fake.service.updates).toBe(false)
 
     // Settings → Account signs out, and the start screen asks again.
-    await chrome.evaluate(() => window.gui.openSettings('account'))
-    await expect
-      .poll(() =>
-        session.app
-          .context()
-          .pages()
-          .some((page) => page.url().endsWith('/settings.html')),
-      )
-      .toBe(true)
-    const settings = session.app
-      .context()
-      .pages()
-      .find((page) => page.url().endsWith('/settings.html'))
-    if (!settings) throw new Error('Settings did not open')
+    const settings = await accountSettings(session)
     await expect(settings.getByText('designer@example.com', { exact: true })).toBeVisible()
     await settings.getByRole('button', { name: 'Sign out' }).click()
     await expect.poll(() => fake.service.signedOut).toBe(true)
@@ -220,5 +230,98 @@ test('sign-in goes through the network’s proxy, and says so when the proxy is 
     )
   } finally {
     await proxy.close()
+  }
+})
+
+test('continuing without signing in opens the project, and Gui doesn’t ask again', async ({
+  launch,
+}) => {
+  const fake = accountService()
+  const url = await fake.listen()
+  const env = { GUI_ACCOUNTS_URL: url, GUI_ACCOUNT_REQUIRED: '1' }
+  try {
+    const first = await launch({ fixture: 'vite', env })
+    await first.chrome.getByRole('button', { name: 'Continue without signing in' }).click()
+    await first.waitForPreview()
+    expect(fake.service.asked).toEqual([])
+    const { userData } = first.fixture
+    expect(existsSync(join(userData, 'github-session'))).toBe(false)
+    const prefs = JSON.parse(readFileSync(join(userData, 'prefs.json'), 'utf8'))
+    expect(prefs.withoutAccount).toBe(true)
+    await first.close()
+
+    // The next launch, from what the first one saved.
+    const session = await launch({ fixture: 'vite', open: 'recent', env, prefs })
+    await standIns(session)
+    await expect(session.chrome.getByRole('button', { name: 'Open project…' })).toBeVisible()
+    await expect(session.chrome.getByRole('heading', { name: 'Sign in to Gui' })).toHaveCount(0)
+
+    const settings = await accountSettings(session)
+    await settings.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect.poll(() => opened(session)).toEqual([`${url}/signin/workos?a=public`])
+    await fetch(`http://127.0.0.1:${fake.service.loopback}/callback?code=one-time`)
+    await expect(settings.getByText('designer@example.com', { exact: true })).toBeVisible()
+  } finally {
+    await fake.close()
+  }
+})
+
+test('the sign-in page keeps still, and continuing without ends a sign-in under way', async ({
+  launch,
+}) => {
+  const fake = accountService()
+  const url = await fake.listen()
+  try {
+    const session = await launch({
+      fixture: 'vite',
+      open: 'recent',
+      env: { GUI_ACCOUNTS_URL: url, GUI_ACCOUNT_REQUIRED: '1' },
+    })
+    await standIns(session)
+    const chrome = session.chrome
+    const top = async (part: Locator) => {
+      const box = await part.boundingBox()
+      if (!box) throw new Error('It isn’t on the page')
+      return box.y
+    }
+    const signIn = chrome.getByRole('button', { name: /^(Sign in|Open browser again)$/ })
+    const tops = async () => ({
+      heading: await top(chrome.getByRole('heading', { name: 'Sign in to Gui' })),
+      signIn: await top(signIn),
+    })
+    const atRest = await tops()
+
+    // At its tallest: an error of two lines, and what Linux says without a keyring.
+    fake.service.refusal =
+      'Couldn’t reach Gui accounts securely. A VPN or security app may be in the way, or this computer’s date may be wrong.'
+    await signIn.click()
+    await expect(chrome.getByRole('alert')).toHaveText(fake.service.refusal)
+    const state: AccountState = {
+      configured: true,
+      required: true,
+      signedIn: false,
+      note: NO_KEYRING,
+    }
+    await session.app.evaluate(({ BrowserWindow }, state) => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send('account', state)
+    }, state)
+    await expect(chrome.getByText('without a keyring')).toBeVisible()
+    expect(await tops()).toEqual(atRest)
+
+    fake.service.refusal = null
+    await signIn.click()
+    await expect(chrome.getByText('Continue in your browser to sign in…')).toBeVisible()
+    expect(await tops()).toEqual(atRest)
+    await expect.poll(() => opened(session)).toEqual([`${url}/signin/workos?a=public`])
+
+    await chrome.getByRole('button', { name: 'Continue without signing in' }).click()
+    await expect(chrome.getByRole('button', { name: 'Open project…' })).toBeVisible()
+    // The service hears of it, and a browser that comes back late signs nothing in.
+    await expect.poll(() => fake.service.asked.at(-1)).toBe('/auth/cancel')
+    const late = fetch(`http://127.0.0.1:${fake.service.loopback}/callback?code=one-time`)
+    await expect(late).rejects.toThrow()
+    expect(existsSync(join(session.fixture.userData, 'github-session'))).toBe(false)
+  } finally {
+    await fake.close()
   }
 })

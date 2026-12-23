@@ -328,7 +328,7 @@ const canonical = (path: string) => realpath(path).catch(() => path)
  * opens again in another tab, so a monorepo can run two of its apps side by side.
  */
 async function openProjectIn(target: ProjectWindow | undefined, root: string, into?: ProjectTab) {
-  // Gui needs an account first: the start screen asks for it, and the folder opens after.
+  // The start screen asks for an account first, and the folder opens after.
   if (mustSignIn()) {
     waitingForAccount.push({ target, root })
     const tab = tabToOpenIn(target, into)
@@ -442,10 +442,10 @@ const outsideOpener: OutsideOpener = {
     }),
 }
 
-/** Folders asked for while signed out, in order. */
+/** Folders asked for while the start screen asks for an account, in order. */
 const waitingForAccount: { target: ProjectWindow | undefined; root: string }[] = []
 
-/** Tells Gui's own pages, and opens what waited for an account once there is one. */
+/** Tells Gui's own pages, and opens what waited once Gui has an account or goes without. */
 function onAccountChange() {
   const state = accountState()
   for (const win of BrowserWindow.getAllWindows())

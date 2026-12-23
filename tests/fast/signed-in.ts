@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, mock, spyOn, test } from 'bun:test'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -9,7 +9,7 @@ import { join } from 'node:path'
 // browser coming back is a request to Gui's own loopback port.
 //
 // `signed_in` is sent once each time a Gui sign-in the user started ends, and never for
-// connecting GitHub or for using the saved session.
+// connecting GitHub or for using the saved session. Continuing without an account is here too.
 
 const userData = mkdtempSync(join(tmpdir(), 'gui-signed-in-'))
 const tracked: { event: string; props: unknown }[] = []
@@ -80,6 +80,8 @@ mock.module('../../src/main/atomic-file', () => ({
 
 const SERVICE = 'http://127.0.0.1:9'
 process.env.GUI_ACCOUNTS_URL = SERVICE
+// Gui asks for an account, as an official build does.
+process.env.GUI_ACCOUNT_REQUIRED = '1'
 
 /** How the fake service answers: per path, a status and body, or what `net.fetch` itself gives. */
 type Answer = { status: number; body: unknown } | Response
@@ -101,8 +103,16 @@ async function service(input: string, init: RequestInit) {
   return new Response(JSON.stringify(answer.body), { status: answer.status })
 }
 
+/** A service that never answers: like `net.fetch`, the call ends only once Gui gives up on it. */
+const silent = ({ signal }: RequestInit) =>
+  new Promise<Answer>((_, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason))
+  })
+
 const account = await import('../../src/main/account')
+const { flushPrefsSync, getPrefs, setPrefs } = await import('../../src/main/prefs')
 const { NO_KEYRING } = await import('../../src/main/secure-storage')
+const prefsFile = join(userData, 'prefs.json')
 
 /** The browser comes back to Gui's loopback port with a code. */
 const comeBack = () => fetch(`http://127.0.0.1:${port}/callback?code=one-time`)
@@ -115,6 +125,9 @@ const results = () =>
 beforeEach(async () => {
   await account.cancelSignIn()
   rmSync(join(userData, 'github-session'), { force: true })
+  if (getPrefs().withoutAccount) setPrefs({ withoutAccount: false })
+  flushPrefsSync()
+  rmSync(prefsFile, { force: true })
   tracked.length = 0
   opened.length = 0
   calls.length = 0
@@ -362,12 +375,7 @@ test('a service that never answers is given up on after 30 seconds', async () =>
   const realTimeout = AbortSignal.timeout.bind(AbortSignal)
   const limit = spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(1))
   try {
-    const error = await failure(
-      ({ signal }) =>
-        new Promise((_, reject) => {
-          signal?.addEventListener('abort', () => reject(signal.reason))
-        }),
-    )
+    const error = await failure(silent)
     expect(limit).toHaveBeenCalledWith(30_000)
     expect(error.message).toBe(NO_ANSWER)
     expect(error.cause).toMatchObject({ name: 'TimeoutError' })
@@ -418,4 +426,95 @@ test('only the service can end the session, not a network in the way', async () 
   answers['/account'] = () => ({ status: 401, body: { error: 'Signed out.' } })
   expect(await account.getAccount()).toBeNull()
   expect(account.accountState().signedIn).toBe(false)
+})
+
+/** Continue without signing in, with prefs.json written right away rather than a moment later. */
+function continueWithout() {
+  account.continueWithoutAccount()
+  flushPrefsSync()
+}
+
+test('continuing without an account is told at once, saved, and stays on', async () => {
+  expect(account.mustSignIn()).toBe(true)
+  const heard: boolean[] = []
+  account.accountEvents.once('change', () => heard.push(account.mustSignIn()))
+  continueWithout()
+  expect(heard).toEqual([false])
+  expect(account.accountState()).toMatchObject({ required: false, signedIn: false })
+  expect(JSON.parse(readFileSync(prefsFile, 'utf8')).withoutAccount).toBe(true)
+  // Nothing to end, so nothing is sent.
+  expect(calls).toEqual([])
+  await expect(account.connectGitHub()).rejects.toThrow(
+    'Sign in to Gui first, in Settings → Account.',
+  )
+
+  // Signing in still works, and signing out doesn't bring the question back.
+  const signing = account.signIn()
+  await waitOpened(1)
+  await comeBack()
+  await signing
+  expect(account.accountState().signedIn).toBe(true)
+  await account.signOut()
+  expect(account.accountState()).toMatchObject({ required: false, signedIn: false })
+  expect(results()).toEqual(['done'])
+})
+
+test('continuing while the browser is open ends that sign-in once, without waiting for the service', async () => {
+  answers['/auth/cancel'] = silent
+  const signing = account.signIn().catch((error: Error) => error.message)
+  await waitOpened(1)
+  continueWithout()
+  expect(account.mustSignIn()).toBe(false)
+  expect(await signing).toBe(account.CANCELLED)
+  expect(calls.map(({ path }) => path)).toEqual(['/auth/start', '/auth/cancel'])
+  expect((await comeBack().catch(() => null))?.status ?? 'closed').not.toBe(200)
+  expect(account.accountState().signedIn).toBe(false)
+  expect(results()).toEqual(['cancelled'])
+})
+
+for (const [name, choose] of [
+  ['Cancel', () => void account.cancelSignIn()],
+  ['Continue without signing in', continueWithout],
+] as const)
+  test(`${name} while the service is still starting a sign-in ends it, and no browser opens`, async () => {
+    const start = answers['/auth/start']
+    answers['/auth/start'] = silent
+    const signing = account.signIn().catch((error: Error) => error.message)
+    while (calls.length === 0) await new Promise((resolve) => setTimeout(resolve, 1))
+    // Open browser again, which waits for the same one.
+    const again = account.signIn().catch((error: Error) => error.message)
+    choose()
+    // Right away, not once the service answers or 30 seconds are up.
+    expect(await Promise.all([signing, again])).toEqual([account.CANCELLED, account.CANCELLED])
+    expect(account.signingIn()).toBe(false)
+    await expect(comeBack()).rejects.toThrow()
+
+    // As the service answers, too late to stop the call.
+    answers['/auth/start'] = (init) => {
+      choose()
+      return start(init)
+    }
+    await expect(account.signIn()).rejects.toThrow(account.CANCELLED)
+    await expect(comeBack()).rejects.toThrow()
+    expect(opened).toEqual([])
+    expect(results()).toEqual(['cancelled', 'cancelled'])
+
+    // The next one isn't cancelled with them.
+    answers['/auth/start'] = start
+    const next = account.signIn()
+    await waitOpened(1)
+    expect((await comeBack()).status).toBe(200)
+    await next
+    expect(results()).toEqual(['cancelled', 'cancelled', 'done'])
+  })
+
+test('only true in prefs.json reads as having continued without an account', async () => {
+  const read: unknown[] = []
+  for (const withoutAccount of [true, false, 'true', 1, null, undefined]) {
+    writeFileSync(prefsFile, JSON.stringify({ withoutAccount }))
+    // A new copy of the module each time, as it reads the file once.
+    const prefs = await import(`../../src/main/prefs?${read.length}`)
+    read.push(prefs.getPrefs().withoutAccount)
+  }
+  expect(read).toEqual([true, false, false, false, false, false])
 })

@@ -3,7 +3,7 @@ import { gui } from '../lib/api'
 import { readableError } from '../lib/errors'
 import { InlineError } from '../lib/field'
 import { GuiMark } from '../lib/gui-mark'
-import { Button, Link, Spinner } from '../lib/ui'
+import { Button, Link, Spinner, TextButton } from '../lib/ui'
 
 const CANCELLED = 'Sign-in was cancelled.'
 
@@ -32,12 +32,13 @@ export function SignInError({ message }: { message: string }) {
 }
 
 /**
- * The start screen until there's a Gui account. Signing in happens in the browser, on WorkOS
- * AuthKit (Google, GitHub, or email); once it's done, main tells every window and this
- * goes away. `note`: why the sign-in won't be kept, once main knows (`AccountState`).
+ * The start screen until there's a Gui account, or the user continues without one. Signing in
+ * happens in the browser, on WorkOS AuthKit (Google, GitHub, or email); once it's done, or the
+ * last line is chosen, main tells every window and this goes away. `note`: why the sign-in
+ * won't be kept, once main knows (`AccountState`).
  *
- * It keeps the height of its tallest state (waiting, or an error of two lines, with the note),
- * its content from the top, so the logo, heading and first line stay where they are as the rest
+ * It keeps the height of its tallest state (an error of two lines, with the note), its content
+ * from the top, so the logo, heading, first line and Sign in stay where they are as the rest
  * changes. The note too: it can come only once a sign-in has started (Linux with no keyring).
  */
 export function SignIn({ note }: { note: string | null }) {
@@ -65,7 +66,7 @@ export function SignIn({ note }: { note: string | null }) {
   }
 
   return (
-    <div className="flex min-h-70 w-full max-w-sm flex-col gap-6">
+    <div className="flex min-h-80 w-full max-w-sm flex-col gap-6">
       <div className="flex flex-col gap-1">
         <GuiMark className="mb-4" />
         <h1 className="text-title font-semibold">Sign in to Gui</h1>
@@ -107,6 +108,14 @@ export function SignIn({ note }: { note: string | null }) {
         By continuing, you agree to Gui’s <Link href="https://usegui.com/terms">Terms</Link> and{' '}
         <Link href="https://usegui.com/privacy">Privacy policy</Link>.
       </p>
+
+      <TextButton
+        tone="muted"
+        className="self-start"
+        onClick={() => void gui.continueWithoutAccount().catch(() => undefined)}
+      >
+        Continue without signing in
+      </TextButton>
     </div>
   )
 }

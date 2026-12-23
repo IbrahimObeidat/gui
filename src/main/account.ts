@@ -17,11 +17,15 @@ import type { SignInResult } from './analytics-queue'
 import { replaceFile } from './atomic-file'
 import { openExternal } from './desktop-open'
 import { officialBuild } from './official-build'
+import { getPrefs, setPrefs } from './prefs'
 import { NO_KEYRING, secureStorageProblem } from './secure-storage'
 
 declare const __GUI_ACCOUNTS_URL__: string
 
-/** `change`: signed in or out. Main opens what waited for an account, and tells the pages. */
+/**
+ * `change`: signed in or out, or continuing without an account. Main opens what waited for it,
+ * and tells the pages.
+ */
 export const accountEvents = new EventEmitter<{ change: [] }>()
 
 /**
@@ -68,22 +72,25 @@ function configured() {
 }
 
 /**
- * Read from the file alone, so the start screen knows at once and without a Keychain prompt.
- * Only official releases require an account; a build from source can still sign in from
- * Settings. Unpackaged builds started with GUI_ACCOUNT_REQUIRED=1 (the account tests) ask too.
+ * Read from Gui's files alone, so the start screen knows at once and without a Keychain prompt.
+ * Only official releases ask for an account, until the user continues without one; a build from
+ * source can still sign in from Settings. Unpackaged builds started with GUI_ACCOUNT_REQUIRED=1
+ * (the account tests) ask too.
  */
 export function accountState(): AccountState {
   const service = configured()
   return {
     configured: service,
     required:
-      service && (officialBuild || (!app.isPackaged && process.env.GUI_ACCOUNT_REQUIRED === '1')),
+      service &&
+      (officialBuild || (!app.isPackaged && process.env.GUI_ACCOUNT_REQUIRED === '1')) &&
+      !getPrefs().withoutAccount,
     signedIn: sessionInMemory !== null || existsSync(sessionFile()),
     note: noKeyring ? NO_KEYRING : null,
   }
 }
 
-/** Whether Gui waits for an account before opening projects. */
+/** Whether Gui waits for the user to sign in, or continue without, before opening projects. */
 export function mustSignIn() {
   const state = accountState()
   return state.required && !state.signedIn
@@ -162,11 +169,13 @@ export async function request<T>(
   token?: string | null,
   method = 'GET',
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   // Not an `AccountError`, as the service itself said nothing: github.ts tells the two apart.
   const noAnswer = (error: unknown): never => {
     throw accountFailure(error)
   }
+  const timeout = AbortSignal.timeout(30_000)
   const response = await net
     .fetch(`${serviceUrl()}${path}`, {
       method,
@@ -175,7 +184,7 @@ export async function request<T>(
       cache: 'no-store',
       // Following one would take the token along to another address.
       redirect: 'error',
-      signal: AbortSignal.timeout(30_000),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       headers: {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         'Content-Type': 'application/json',
@@ -250,6 +259,8 @@ interface Attempt {
 }
 let current: Attempt | null = null
 let starting: Promise<Attempt> | null = null
+/** Aborted by a cancel, to end a sign-in the service is still starting: it isn't `current` yet. */
+let cancelling = new AbortController()
 
 export const CANCELLED = 'Sign-in was cancelled.'
 const EXPIRED = 'Sign-in expired. Try again.'
@@ -325,9 +336,12 @@ export function signingIn() {
 /** The sign-in under way, or a new one. Opening the browser again keeps the same one. */
 async function begin(link: boolean): Promise<Attempt> {
   if (current?.link === link) return current
+  // Read before any wait: a cancel from here on is meant for this one.
+  const { signal } = cancelling
   if (starting) await starting.catch(() => undefined)
   if (current?.link === link) return current
-  await cancelSignIn()
+  await endAttempt()
+  if (signal.aborted) throw new Error(CANCELLED)
   const problem = secureStorageProblem(process.platform, safeStorage.isEncryptionAvailable(), () =>
     safeStorage.getSelectedStorageBackend(),
   )
@@ -345,13 +359,15 @@ async function begin(link: boolean): Promise<Attempt> {
     try {
       const port = await listen(server)
       const session = link ? await savedSession() : null
-      if (link && !session) throw new Error('Sign in to Gui first.')
+      if (link && !session) throw new Error('Sign in to Gui first, in Settings → Account.')
       const result = await request<{ attempt: string; id: string; expiresAt: number }>(
         '/auth/start',
         session,
         'POST',
         { port },
+        signal,
       )
+      signal.throwIfAborted()
       let settle: (error?: Error) => void = () => undefined
       const done = new Promise<void>((resolve, reject) => {
         settle = (error) => (error ? reject(error) : resolve())
@@ -384,9 +400,10 @@ async function begin(link: boolean): Promise<Attempt> {
       server.on('request', (req, res) => void onLoopback(attempt, req, res))
       current = attempt
       return attempt
-    } catch (error) {
+    } catch (reason) {
       server.close()
-      if (!link) track('signed_in', { result: 'failed' })
+      const error = signal.aborted ? new Error(CANCELLED) : (reason as Error)
+      if (!link) track('signed_in', { result: signInResult(error) })
       throw error
     }
   })()
@@ -411,9 +428,27 @@ export async function connectGitHub() {
   return attempt.done
 }
 
-export async function cancelSignIn() {
+/** Ends the attempt the browser is on, if there is one, and tells the service. */
+async function endAttempt() {
   const attempt = current
   if (!attempt) return
   attempt.settle(new Error(CANCELLED))
   await request('/auth/cancel', attempt.token, 'POST').catch(() => undefined)
+}
+
+/** Ends the sign-in under way, if there is one. The browser doesn't open for it any more. */
+export async function cancelSignIn() {
+  cancelling.abort()
+  cancelling = new AbortController()
+  await endAttempt()
+}
+
+/**
+ * Gui opens without an account, now and from then on; Settings → Account still signs in. This
+ * is the way in where the service can't be reached, so nothing here waits for it.
+ */
+export function continueWithoutAccount() {
+  setPrefs({ withoutAccount: true })
+  accountEvents.emit('change')
+  void cancelSignIn()
 }
