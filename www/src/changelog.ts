@@ -11,6 +11,15 @@ export interface Release {
 
 export const releases: Release[] = [
   {
+    version: '0.1.0-alpha.48',
+    date: '2026-12-22',
+    changes: [
+      'You can use Gui without an account: choose Continue without signing in on the start screen. You only need an account to connect GitHub, and you can sign in later in Settings → Account.',
+      'Attach any file or folder to a chat message: paste it, drop it on the chat, or pick files with the paperclip. Each one shows once in your message, by name, and the agent gets its path.',
+      'Gui now runs on Intel Macs with macOS 13 or later. iPhone previews still need Apple silicon.',
+    ],
+  },
+  {
     version: '0.1.0-alpha.47',
     date: '2026-12-22',
     changes: [
