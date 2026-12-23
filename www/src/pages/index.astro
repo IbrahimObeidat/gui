@@ -89,7 +89,7 @@ const questions = [
   },
   {
     q: 'What do I need to start?',
-    a: 'A Gui account and an AI coding agent. Gui can install Claude Code or Codex and help you sign in. You can also start with New canvas without a project.',
+    a: 'An AI coding agent. Gui can install Claude Code or Codex and help you sign in to it. You do not need a Gui account. You can also start with New canvas without a project.',
   },
   {
     q: 'Which AI model does Gui use?',
@@ -248,7 +248,7 @@ const narrow = '(min-width: 48rem) 38rem, calc(100vw - 3rem)'
   </div>
 
   <p class="download-help" data-download-help hidden role="status">
-    After the download finishes, open Gui.dmg, drag Gui to Applications, then open Gui. Sign in, choose an agent, and select New canvas to start.
+    After the download finishes, open Gui.dmg, drag Gui to Applications, then open Gui. Sign in or continue without signing in, choose an agent, and select New canvas to start.
   </p>
 
   <!-- Phones are sent here by the worker when there is no script to open the dialog. -->
@@ -657,7 +657,7 @@ const narrow = '(min-width: 48rem) 38rem, calc(100vw - 3rem)'
     downloadButton.href = '/download/Gui-x64-setup.exe'
     downloadLabel.textContent = 'Download for Windows'
     downloadHelp.textContent =
-      'After the download finishes, open Gui-setup.exe to install and open Gui. Sign in, choose an agent, and select New canvas to start.'
+      'After the download finishes, open Gui-setup.exe to install and open Gui. Sign in or continue without signing in, choose an agent, and select New canvas to start.'
   }
   downloadButton.addEventListener('click', (event) => {
     if (phone) {

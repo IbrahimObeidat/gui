@@ -1,6 +1,6 @@
 # Gui accounts
 
-Gui requires an account before it opens a project. People sign in on WorkOS AuthKit's hosted page, which offers Google, GitHub or email; which of these appear, and the page's look, are set in the WorkOS dashboard. The worker turns the WorkOS user into a Gui account, so a verified email that matches an existing account joins it (that's how GitHub users from before keep their accounts). GitHub can also be connected to an account for cloning; that's Gui's own GitHub App, separate from signing in with GitHub. The service stores the name, the email, and a product-update choice that starts on for new accounts with an email, as the terms say.
+Gui asks for an account before it opens a project, but people can continue without one; only connecting GitHub needs it. They sign in on WorkOS AuthKit's hosted page, which offers Google, GitHub or email; which of these appear, and the page's look, are set in the WorkOS dashboard. The worker turns the WorkOS user into a Gui account, so a verified email that matches an existing account joins it (that's how GitHub users from before keep their accounts). GitHub can also be connected to an account for cloning; that's Gui's own GitHub App, separate from signing in with GitHub. The service stores the name, the email, and a product-update choice that starts on for new accounts with an email, as the terms say.
 
 ## Sign-in flow
 

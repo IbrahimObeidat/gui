@@ -1,12 +1,12 @@
 # GitHub projects and accounts
 
-Gui requires a Gui account, made on WorkOS AuthKit with Google, GitHub or email (see [the account service](../accounts/README.md)). GitHub is also a connection on that account, used only to pick a repository to clone. Local projects need an account but not GitHub.
+Gui works without a Gui account, but connecting GitHub needs one, made on WorkOS AuthKit with Google, GitHub or email (see [the account service](../accounts/README.md)). GitHub is also a connection on that account, used only to pick a repository to clone. Local projects, and cloning by address, need neither.
 
 The project owner has created the GitHub App and D1 database. Worker code, database binding, rate limiter, public GitHub identifiers, and encrypted server secrets are deployed at `https://accounts.usegui.com` (and `https://gui-accounts.brijr.workers.dev` for earlier builds). Gui defaults to `accounts.usegui.com`. Live device authorization, attempt storage, cancellation, sign-in from the installed Gui app, and connected repository listing have been verified; live private cloning remains unverified.
 
 ## User journey
 
-1. Sign in to Gui from the start screen.
+1. Sign in to Gui from the start screen, or choose **Continue without signing in** there and sign in later from **Settings → Account**. Only connecting GitHub (steps 2 to 4) needs the account.
 2. To browse GitHub repositories, click **Connect GitHub** in the start screen's **Clone…** form or in **Settings → Connect → GitHub**, then authorize Gui in your browser. Cancelling or denying leaves local projects working.
 3. Gui displays the connected GitHub name and handle. Product-update email preferences live in **Settings → Account**.
 4. Click **Choose on GitHub** to install the GitHub App on selected repositories. The **Clone…** list refreshes when Gui regains focus.
