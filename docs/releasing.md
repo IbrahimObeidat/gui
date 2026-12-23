@@ -4,7 +4,7 @@ Builds from source are yours: they do not ask for a Gui account (you can still s
 
 ## Packaging locally
 
-- **Unsigned macOS build:** run `CSC_IDENTITY_AUTO_DISCOVERY=false bun run dist` to produce an unsigned arm64 `.app`, `.dmg`, and `.zip` in `release/`. Agent CLIs are not bundled (see [Agents](architecture.md#agents)). Because unsigned builds get a fresh ad-hoc signature each build, macOS prompts for keychain access on first launch.
+- **Unsigned macOS build:** run `CSC_IDENTITY_AUTO_DISCOVERY=false bun run dist` to produce unsigned `arm64` and `x64` `.app`, `.dmg`, and `.zip` packages in `release/`. Agent CLIs are not bundled (see [Agents](architecture.md#agents)). Because unsigned builds get a fresh ad-hoc signature each build, macOS prompts for keychain access on first launch.
 - **Signed and notarized macOS build:** install a Developer ID Application certificate in your keychain (or set `CSC_LINK` and `CSC_KEY_PASSWORD`) plus notarization credentials (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`, or an App Store Connect API key), then run `bun run dist`.
 - **Fuses and entitlements:** see `electron-builder.yml` for the rationale behind each fuse and entitlement.
 
@@ -26,10 +26,10 @@ What `bun run release` automates:
 
 Official builds check `usegui.com/releases` at launch and every 4 hours, download updates in the background, and surface them quietly via **Gui → Restart to Update** and a button next to the address bar (never a modal dialog). Otherwise the update installs on quit (on Windows with a small progress window). **Gui → Check for Updates…** checks immediately.
 
-- Installed builds follow their version's channel: `0.1.0-alpha.N` reads `alpha-mac.yml`; stable versions read `latest-mac.yml`.
+- Installed builds follow their version's channel: `0.1.0-alpha.N` reads `alpha-mac.yml`; stable versions read `latest-mac.yml`. The `arm64` and `x64` builds share each feed; `electron-updater` picks the zip that matches the Mac's chip.
 - An alpha release updates only `alpha-mac.yml`.
 - A stable release updates `latest-mac.yml`, `alpha-mac.yml`, and `beta-mac.yml` so alpha users upgrade cleanly onto stable.
-- `usegui.com/download` serves the latest stable DMG (`Gui-arm64.dmg`), falling back to the latest alpha DMG (`Gui-alpha-arm64.dmg`) until a stable build exists.
+- `usegui.com/download` serves the latest stable DMGs (`Gui-arm64.dmg` and `Gui-x64.dmg`), falling back to the latest alpha DMGs (`Gui-alpha-arm64.dmg` and `Gui-alpha-x64.dmg`) until a stable build exists.
 
 ## Crash reports
 

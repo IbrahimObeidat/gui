@@ -362,6 +362,27 @@ test('/download/Gui-arm64.dmg is not found when the bucket has neither DMG', asy
   expect(await counted()).toEqual([])
 })
 
+test('/download/Gui-x64.dmg is the alpha Intel DMG until a release uploads Gui-x64.dmg', async () => {
+  files['Gui-alpha-x64.dmg'] = 'alpha intel dmg'
+  const response = await get('/download/Gui-x64.dmg')
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-disposition')).toBe('attachment; filename="Gui-Intel.dmg"')
+  expect(response.headers.get('cache-control')).toBe('no-cache')
+  expect(await response.text()).toBe('alpha intel dmg')
+  expect(await counted()).toEqual([{ file: 'Gui-alpha-x64.dmg' }])
+})
+
+test('/download/Gui-x64.dmg is Gui-x64.dmg once a release has uploaded it', async () => {
+  files['Gui-alpha-x64.dmg'] = 'alpha intel dmg'
+  files['Gui-x64.dmg'] = 'newest intel dmg'
+  const response = await get('/download/Gui-x64.dmg')
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-disposition')).toBe('attachment; filename="Gui-Intel.dmg"')
+  expect(await response.text()).toBe('newest intel dmg')
+  expect(await counted()).toEqual([{ file: 'Gui-x64.dmg' }])
+  expect(asked).toEqual(['head Gui-x64.dmg', 'get Gui-x64.dmg'])
+})
+
 test('HEAD /download/Gui-arm64.dmg has the headers of the DMG and is not counted', async () => {
   files['Gui-arm64.dmg'] = 'newest dmg'
   const response = await get('/download/Gui-arm64.dmg', {}, 'HEAD')

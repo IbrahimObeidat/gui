@@ -192,7 +192,7 @@ Use ⌘+ to zoom in, ⌘− to zoom out, and ⌘0 to reset to 100% (or fit a dev
 
 ### iPhone and Expo (macOS)
 
-On macOS 14+ with Xcode and an iOS Simulator runtime installed (from Xcode's **Settings → Components**), choose **iPhone** in the viewport menu to open your web app in a headless iPhone simulator's Safari. Click to tap, drag to swipe, scroll, and type directly on the phone.
+On an Apple silicon Mac running macOS 14+ with Xcode and an iOS Simulator runtime installed (from Xcode's **Settings → Components**), choose **iPhone** in the viewport menu to open your web app in a headless iPhone simulator's Safari. Click to tap, drag to swipe, scroll, and type directly on the phone.
 
 Expo projects (SDK 54+) open on the iPhone automatically. Gui starts the server, downloads Expo Go once per SDK version, and lets you click native views in design mode to jump to their component and source line. Projects with custom native code need a development build, which Gui does not build.
 

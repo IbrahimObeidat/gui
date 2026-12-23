@@ -12,9 +12,13 @@ test('/download lists Mac, Windows, and Linux download options cleanly with zero
     'https://usegui.com/download',
   )
 
-  await expect(page.getByRole('link', { name: 'Download Gui.dmg' })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Download for Apple silicon' })).toHaveAttribute(
     'href',
     '/download/Gui-arm64.dmg',
+  )
+  await expect(page.getByRole('link', { name: 'Download for Intel' })).toHaveAttribute(
+    'href',
+    '/download/Gui-x64.dmg',
   )
   await expect(page.getByRole('link', { name: 'Download Gui-setup.exe' })).toHaveAttribute(
     'href',
@@ -94,6 +98,7 @@ test.describe('on Linux', () => {
     page,
   }) => {
     await clickDownload(page, 'Download for Linux', '/download#linux')
+    await expect(page.getByRole('link', { name: 'Intel Mac', exact: true })).toBeHidden()
     await expect(page.locator('[data-download-help]')).toBeHidden()
     await page.goto('/download')
     await expect(page.locator('#linux')).toHaveAttribute('data-current', 'true')
@@ -107,10 +112,20 @@ test.describe('on a Mac', () => {
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/142.0 Safari/537.36',
   })
 
-  test('the home page downloads Gui.dmg and /download highlights Mac', async ({ page }) => {
+  test('the home page downloads Gui.dmg, offers an Intel Mac link, and /download highlights Mac', async ({
+    page,
+  }) => {
     await clickDownload(page, 'Download for Mac', '/download/Gui-arm64.dmg')
     await expect(page.locator('[data-download-help]')).toBeVisible()
     await expect(page.locator('[data-download-help]')).toContainText('open Gui.dmg')
+    const intel = page.getByRole('link', { name: 'Intel Mac', exact: true })
+    await expect(intel).toBeVisible()
+    await expect(intel).toHaveAttribute('href', '/download/Gui-x64.dmg')
+    await page.evaluate(() =>
+      addEventListener('click', (event) => event.preventDefault(), { once: true }),
+    )
+    await intel.click()
+    await expect(page.locator('[data-download-help]')).toContainText('open Gui-Intel.dmg')
     await page.goto('/download')
     await expect(page.locator('#mac')).toHaveAttribute('data-current', 'true')
     await expect(page.locator('#mac [data-detected]')).toBeVisible()
@@ -127,6 +142,7 @@ test.describe('on Windows', () => {
     page,
   }) => {
     await clickDownload(page, 'Download for Windows', '/download/Gui-x64-setup.exe')
+    await expect(page.getByRole('link', { name: 'Intel Mac', exact: true })).toBeHidden()
     await expect(page.locator('[data-download-help]')).toBeVisible()
     await expect(page.locator('[data-download-help]')).toContainText('open Gui-setup.exe')
     await page.goto('/download')

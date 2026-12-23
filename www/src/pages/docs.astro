@@ -96,8 +96,8 @@ const shortcuts = [
   <h2 id="start">What you need</h2>
   <ul>
     <li>
-      A Mac with Apple silicon (M1 or later) on macOS 13+, a Windows 10 or 11 (x64) PC, or a Linux
-      machine (x86_64 or arm64).
+      A Mac (Apple silicon or Intel) on macOS 13+, a Windows 10 or 11 (x64) PC, or a Linux machine
+      (x86_64 or arm64).
     </li>
     <li>
       A coding agent such as Claude Code or Codex. Gui does not include a model; it runs the agent
@@ -113,8 +113,8 @@ const shortcuts = [
   <h3>Install Gui</h3>
   <ul>
     <li>
-      <strong>Mac:</strong> <a href="/download">download Gui.dmg</a> and drag Gui to Applications,
-      or run <code>brew install --cask brijr/gui/gui</code>.
+      <strong>Mac:</strong> <a href="/download">download Gui.dmg</a> for Apple silicon or{' '}
+      <a href="/download/Gui-x64.dmg">for Intel</a> and drag Gui to Applications, or run <code>brew install --cask brijr/gui/gui</code>.
     </li>
     <li>
       <strong>Windows:</strong> run the installer from <a href="/download">Download</a>. It
@@ -387,7 +387,7 @@ const shortcuts = [
 
   <h2 id="iphone">iPhone</h2>
   <p>
-    On a Mac (macOS 14+) with Xcode and an iOS simulator runtime installed from Xcode’s{' '}
+    On a Mac with Apple silicon (macOS 14+), Xcode, and an iOS simulator runtime installed from Xcode’s{' '}
     <strong>Settings&nbsp;→ Components</strong>, choose <strong>iPhone</strong> in the viewport
     menu to run your app in a headless iPhone simulator’s Safari. The first boot takes about 30
     seconds; later starts are faster.
